@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -580,4 +582,148 @@ keys:
 			t.Fatalf("account acme after the reset of reset-a: %d, want 429 (untouched)", c)
 		}
 	})
+}
+
+// TestServeValkeyClientGoneStillFinishes: with store: valkey a request the
+// client abandons is settled all the same (specs 010 and 012): a real HTTP
+// client closes the connection while the request is in flight and the
+// concurrency slot goes back at once, the cost is debited, the event
+// error/client_gone reaches ev:stream and the circuit stays closed.
+func TestServeValkeyClientGoneStillFinishes(t *testing.T) {
+	addr, c := testValkeyDB(t)
+	ctx := context.Background()
+	cleanEnv(t)
+	t.Setenv("WWZ_VALKEY_ADDR", addr)
+	path := filepath.Join(t.TempDir(), "wwz.yaml")
+	writeFile(t, path, `
+server: {auth: keys, seed: 9}
+store: {read_timeout: 1s, event_stream: true}
+keys:
+  - {key: sk-e2e-gone, label: e2e-gone, limits: {concurrency: 1}}
+`)
+	in := startServe(t, "-config", path)
+	const concKey, entKey = "wwz:conc:{key:e2e-gone}", "wwz:ent:{key:e2e-gone}"
+	inFlight := func(t *testing.T) int64 {
+		t.Helper()
+		n, err := c.Do(ctx, c.B().Get().Key(concKey).Build()).AsInt64()
+		if err != nil && !valkey.IsValkeyNil(err) {
+			t.Fatal(err)
+		}
+		return n
+	}
+	waitInFlight := func(t *testing.T, want int64, what string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for inFlight(t) != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %s = %d, want %d\n%s", what, concKey, inFlight(t), want, in.logs)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	spent := func(t *testing.T) int64 {
+		t.Helper()
+		n, err := c.Do(ctx, c.B().Hget().Key(entKey).Field("spent").Build()).AsInt64()
+		if err != nil && !valkey.IsValkeyNil(err) {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// gone lists the error/client_gone events of ev:stream as their status.
+	gone := func(t *testing.T) []float64 {
+		t.Helper()
+		entries, err := c.Do(ctx, c.B().Xrange().Key("wwz:ev:stream").Start("-").End("+").Build()).AsXRange()
+		if err != nil && !valkey.IsValkeyNil(err) {
+			t.Fatal(err)
+		}
+		var out []float64
+		for _, e := range entries {
+			var ev struct {
+				Type, Error, Key string
+				Status           float64
+			}
+			if err := json.Unmarshal([]byte(e.FieldValues["d"]), &ev); err != nil {
+				t.Fatal(err)
+			}
+			if ev.Type == "error" && ev.Error == "client_gone" && ev.Key == "e2e-gone" {
+				out = append(out, ev.Status)
+			}
+		}
+		return out
+	}
+	hdr := map[string]string{"Authorization": "Bearer sk-e2e-gone", "Content-Type": "application/json"}
+
+	for _, tc := range []struct {
+		name, delay, extra string
+		status             float64
+		readFirst          bool // leave after the first data frame, not before
+	}{
+		{name: "non-stream during the latency", delay: "30000", status: 499},
+		{name: "stream before the first byte", delay: "30000", extra: `,"stream":true`, status: 200},
+		{name: "stream in the middle", delay: "150", extra: `,"stream":true`, status: 200, readFirst: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, events := spent(t), len(gone(t))
+			rctx, leave := context.WithCancel(ctx)
+			defer leave()
+			body := `{"model":"wwz-fast","messages":[{"role":"user","content":"hi"}]` + tc.extra + `}`
+			req, err := http.NewRequestWithContext(rctx, "POST", url(in.a.Data, "/v1/chat/completions"), strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			req.Header.Set("x-wwz-delay-ms", tc.delay)
+			client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+			defer client.CloseIdleConnections()
+			got := make(chan string, 1)
+			go func() {
+				resp, err := client.Do(req)
+				if err != nil {
+					got <- ""
+					return
+				}
+				defer resp.Body.Close()
+				buf := make([]byte, 4096)
+				n, _ := resp.Body.Read(buf)
+				got <- string(buf[:n])
+				_, _ = io.Copy(io.Discard, resp.Body)
+			}()
+			waitInFlight(t, 1, "request in flight")
+			if tc.readFirst {
+				select {
+				case first := <-got:
+					if !strings.Contains(first, "data: {") {
+						t.Fatalf("first read of the stream: %q", first)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("no first frame")
+				}
+			}
+			// The slot is taken: the key has concurrency 1.
+			if code, _, b := do(t, "POST", url(in.a.Data, "/v1/chat/completions"), hdr, `{"model":"wwz-fast","messages":[{"role":"user","content":"hi"}]}`); code != 429 {
+				t.Fatalf("request while the slot is taken: %d %s", code, b)
+			}
+			leave() // the client closes the connection
+
+			waitInFlight(t, 0, "slot of the abandoned request")
+			if after := spent(t); after <= before {
+				t.Errorf("spent of the key: %d before, %d after the abandoned request", before, after)
+			}
+			if g := gone(t); len(g) != events+1 || g[events] != tc.status {
+				t.Errorf("client_gone events (status of each) = %v, want %d with the last %v", g, events+1, tc.status)
+			}
+			if code, _, b := do(t, "POST", url(in.a.Data, "/v1/chat/completions"), hdr, `{"model":"wwz-fast","messages":[{"role":"user","content":"hi"}]}`); code != 200 {
+				t.Fatalf("request after the abandoned one: %d %s", code, b)
+			}
+			waitInFlight(t, 0, "slot of the request after the abandoned one")
+		})
+	}
+	if v := metric(t, in.a.Admin, "wwz_store_circuit_open"); v != "0" {
+		t.Errorf("wwz_store_circuit_open = %q after clients left", v)
+	}
+	if strings.Contains(in.logs.String(), "limits store error") {
+		t.Errorf("store errors in the log:\n%s", in.logs)
+	}
 }

@@ -235,7 +235,10 @@ components:
           description: >-
             core.ErrorKind (rate_limit, quota, account_banned, ...); só em error. `forged_request` é a
             recusa da verificação estrita do cliente (driver `anthropic` com `client_verification:
-            claude-code`, spec 020, ADR 0074): status 403, com `fields.reason`.
+            claude-code`, spec 020, ADR 0074): status 403, com `fields.reason`. `client_gone` é a
+            requisição admitida que o cliente abandonou (spec 010): status 499 sem stream e 200 no
+            stream, seja o abandono antes do primeiro byte, no meio, na espera do fechamento ou a
+            falha de escrita do primeiro frame.
         sample:
           type: number
           exclusiveMinimum: 0

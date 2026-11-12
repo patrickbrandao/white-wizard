@@ -814,13 +814,22 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		driver.SetBilling(in.Headers, b)
 	}
 
+	// The store calls that count or reserve for this request (the scenario
+	// attempt, the prompt-cache lookup, Check, the abuse strike of a denial
+	// and Finish, see storeFinish) do not follow the client's cancellation:
+	// a store over the network sends nothing on a cancelled context, and a
+	// call cut half-way would leave the request counted on one side only
+	// (Finish giving back what Check never took, or a slot nothing gives
+	// back).
+	sctx := context.WithoutCancel(ctx)
+
 	// Scenario.
 	if sel, serr := e.Scenarios.Select(req, cfg.Scenarios.Select, model.Scenarios); serr != nil {
 		e.fail(r, w, &core.Error{Kind: core.ErrInvalidRequest, Message: serr.Error(), Param: "scenario"})
 		return
 	} else if sel.Scenario != nil {
 		rv := &scenario.Resolver{Tokenizer: r.tk, ArgOptions: argOptions(r.gen), GlobalSeed: r.seed, Attempts: func(c, s string) int {
-			n, _ := e.Store.Attempts(ctx, c, s, time.Hour)
+			n, _ := e.Store.Attempts(sctx, c, s, time.Hour)
 			return n
 		}}
 		res, rerr := rv.Resolve(sel, req, convID)
@@ -858,13 +867,13 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 	}
 	// The prompt cache is read before Check: the cached tokens enter the
 	// itpm reservation (cache/valkey/README.md 2.4).
-	e.promptCacheLookup(ctx, r)
+	e.promptCacheLookup(sctx, r)
 	cached := 0
 	if r.pc != nil {
 		cached = r.pc.read
 	}
 	e.subscriptionView(ctx, r) // the quota windows of a subscription's token (ADR 0074)
-	dec, lerr := e.Store.Check(ctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
+	dec, lerr := e.Store.Check(sctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
 	if lerr == nil && extraUsage(r.billing, dec) {
 		// Extra Usage (ADR 0072, item 12): the subscription quota ran out,
 		// so the request goes on billed to the balance. The denial consumed
@@ -874,7 +883,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		r.billing = &b
 		driver.SetBilling(in.Headers, b)
 		r.subjects = e.billedSubjects(cfg, drv, key, req, model, cat, r.billing)
-		dec, lerr = e.Store.Check(ctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
+		dec, lerr = e.Store.Check(sctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
 	}
 	if lerr != nil {
 		e.Log.Warn("limits store error", "err", lerr)
@@ -893,7 +902,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		if !ok {
 			return
 		}
-		dec, _ = e.Store.Check(ctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
+		dec, _ = e.Store.Check(sctx, limits.CheckRequest{Subjects: r.subjects, EstPromptTokens: r.prompt.Total, EstOutputTokens: reserve, CachedTokens: cached, Now: time.Now(), TestID: r.testID, RequestID: req.RequestID})
 		r.rl = dec.State
 	}
 	if !dec.Allowed {
@@ -903,7 +912,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		} else {
 			e.M.RateLimited.Inc(drv.Name(), dec.LimitName)
 		}
-		e.recordStrike(ctx, r, dec)
+		e.recordStrike(sctx, r, dec)
 		r.finishErrKind = dec.Kind
 		e.failNoFinish(r, w, er)
 		e.finishDenied(ctx, r, dec)
@@ -1617,7 +1626,7 @@ func (e *Engine) finishDenied(ctx context.Context, r *request, dec limits.Decisi
 	if r.billing != nil {
 		fr.BillingSource = r.billing.Source
 	}
-	_ = e.Store.Finish(ctx, fr)
+	e.storeFinish(ctx, fr)
 }
 
 // denialError turns a limits denial into the error the driver renders.
@@ -1758,7 +1767,7 @@ func (e *Engine) finish(ctx context.Context, r *request) {
 	// The debit follows the driver's billing (ADR 0072): free nothing,
 	// go/go-plus the quota by the allowance, balance the cost.
 	billedFinish(&fr, r.billing)
-	_ = e.Store.Finish(ctx, fr)
+	e.storeFinish(ctx, fr)
 	if r.resp != nil {
 		d := r.in.Driver.Name()
 		e.M.Tokens.Add(int64(u.PromptTokens), d, r.modelLabel(), "prompt")
@@ -1771,6 +1780,21 @@ func (e *Engine) finish(ctx context.Context, r *request) {
 	}
 	if r.scn != nil {
 		e.M.ScenarioSteps.Inc(r.scn.Scenario, r.scn.Step)
+	}
+}
+
+// storeFinish is every Finish the engine sends to the store. ctx is the
+// request's context, cancelled when the client goes away, and a store over
+// the network sends nothing on a cancelled context: Finish runs on a context
+// that keeps ctx's values without its cancellation, so the release, the
+// debit and the event of an abandoned request still reach the store (specs
+// 010 and 012). The store bounds the call with store.read_timeout. An error
+// the store returns is logged, never returned: the request was already
+// answered. Behind the on_down circuit (limits.Fallback) a failure of Valkey
+// does not come back as an error: the circuit takes it, as it does in Check.
+func (e *Engine) storeFinish(ctx context.Context, fr limits.FinishRequest) {
+	if err := e.Store.Finish(context.WithoutCancel(ctx), fr); err != nil && e.Log != nil {
+		e.Log.Warn("limits store error", "op", "finish", "err", err)
 	}
 }
 
@@ -1936,5 +1960,5 @@ func (e *Engine) refuseForged(ctx context.Context, in Input, w core.ResponseWrit
 		e.Log.Info("request", "request_id", req.RequestID, "driver", drv.Name(), "model", "", "endpoint", endpoint, "status", status, "ms", ms, "ip", in.ClientIP,
 			"error", string(er.Kind), "client_verification_reason", reason, "client_verification_detail", detail)
 	}
-	_ = e.Store.Finish(ctx, limits.FinishRequest{RequestID: req.RequestID, Now: time.Now(), Status: status, ErrorKind: er.Kind, DurationMS: ms, Driver: drv.Name(), Endpoint: endpoint, TestID: testID, Reason: reason})
+	e.storeFinish(ctx, limits.FinishRequest{RequestID: req.RequestID, Now: time.Now(), Status: status, ErrorKind: er.Kind, DurationMS: ms, Driver: drv.Name(), Endpoint: endpoint, TestID: testID, Reason: reason})
 }

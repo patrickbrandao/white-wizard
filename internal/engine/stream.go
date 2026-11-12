@@ -342,13 +342,17 @@ func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) 
 		return true
 	}
 
-	// Queue + TTFT, then the stream opens.
+	// Queue + TTFT, then the stream opens. A client that leaves before the
+	// first byte, or whose first frame cannot be written, is gone like one
+	// that leaves in the middle.
 	if !st.wait(plan.Queue + plan.TTFT) {
+		r.finishErrKind = "client_gone"
 		return
 	}
 	// The first byte: the prompt-cache entries become valid now.
 	e.promptCacheCommit(ctx, r)
 	if err := sw.Start(resp); err != nil {
+		r.finishErrKind = "client_gone"
 		return
 	}
 	_ = w.Flush()
@@ -439,6 +443,8 @@ func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) 
 		return
 	}
 	if !st.wait(plan.FinishDelay) {
+		// Gone before the closing frames: the stream did not finish.
+		r.finishErrKind = "client_gone"
 		return
 	}
 	// The record of a Responses stream is written when it ends (completed

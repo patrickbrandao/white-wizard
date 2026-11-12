@@ -16,6 +16,7 @@ func concurrencyCases() []testCase {
 		{"QueueMode", testConcurrencyQueue},
 		{"FinishWithoutCheckNeverGoesNegative", testConcurrencyNoNegative},
 		{"ServerErrorFinishReleases", testConcurrencyServerError},
+		{"ClientGoneFinishSettles", testConcurrencyClientGone},
 	}
 }
 
@@ -66,6 +67,40 @@ func testConcurrencyServerError(t T, s limits.Store) {
 	mustDeny(t, check(t, s, req), keyEnt, "concurrency", "slot taken")
 	finish(t, s, limits.FinishRequest{Subjects: subs(ks), RequestID: "req-panic", Now: now, EstOutputTokens: 100, Status: 500, ErrorKind: core.ErrServerError})
 	mustAllow(t, check(t, s, req), "slot released by the Finish of a server error")
+}
+
+// testConcurrencyClientGone: the client leaves and the context of its
+// request is cancelled. The engine settles the request on a context that
+// keeps the values of the request's without its cancellation (spec 010), and
+// the store takes that Finish like any other: the slot goes back, the cost
+// is debited from the spend and from the credits and the event is published.
+func testConcurrencyClientGone(t T, s limits.Store) {
+	now := baseTime()
+	c := 0.01
+	ks := sub(keyEnt, config.Limits{Concurrency: 1, CreditsUSD: &c})
+	req := limits.CheckRequest{Subjects: subs(ks), EstPromptTokens: 10, EstOutputTokens: 100, Now: now, RequestID: "req-gone"}
+	reqCtx, leave := context.WithCancel(context.Background())
+	defer leave()
+	d, err := s.Check(reqCtx, req)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	mustAllow(t, d, "the only slot")
+	mustDeny(t, check(t, s, req), keyEnt, "concurrency", "slot taken")
+	leave()
+	fin := limits.FinishRequest{Subjects: subs(ks), RequestID: "req-gone", Now: now, EstOutputTokens: 100, ActualOutput: 40, CostMicroUSD: 4000, Status: 499, ErrorKind: "client_gone"}
+	if err := s.Finish(context.WithoutCancel(reqCtx), fin); err != nil {
+		t.Fatalf("Finish after the client left: %v", err)
+	}
+	mustAllow(t, check(t, s, req), "slot released by the Finish of an abandoned request")
+	st := get(t, s, keyEnt)
+	if !approx(st.SpendUSD, 0.004, 1e-9) || st.Credits == nil || !approx(*st.Credits, 0.006, 1e-9) {
+		t.Fatalf("after the abandoned request: spend %v, credits %v; want 0.004 and 0.006", st.SpendUSD, st.Credits)
+	}
+	evs := events(t, s, 10)
+	if len(evs) != 1 || evs[0].Type != "error" || evs[0].Error != "client_gone" || evs[0].Status != 499 || evs[0].RequestID != "req-gone" {
+		t.Fatalf("event of the abandoned request: %+v", evs)
+	}
 }
 
 func multiLevelCases() []testCase {

@@ -52,12 +52,19 @@ keys:
   - {key: exp, status: expired}
   - {key: old, expires_at: "2000-01-01T00:00:00Z"}
   - {key: future, expires_at: "2999-01-01T00:00:00Z"}
-  - {key: bad, expires_at: "not a date"}
+  - {key: bad}
   - {key: anth, driver: anthropic}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// config.Validate refuses an expires_at outside RFC 3339 (spec 003), so
+	// no loaded configuration carries one. Only a Config changed in code
+	// reaches the guard of authenticate, which then ignores the date.
+	if _, err := config.Parse([]byte(`keys: [{key: bad, expires_at: "not a date"}]`)); err == nil {
+		t.Fatal("an unparseable expires_at must not load")
+	}
+	cfg.FindKey("bad").ExpiresAt = "not a date"
 	e := &Engine{}
 	drv := covDriver(t, "openai")
 	for key, kind := range map[string]core.ErrorKind{

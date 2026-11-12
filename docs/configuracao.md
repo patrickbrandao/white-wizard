@@ -170,8 +170,8 @@ drivers:
 | `driver` | — | Desempate do driver na raiz quando a credencial não basta |
 | `limits` | — | Teto da própria chave (tabela abaixo), contado na chave; não sobe o limite da conta |
 | `latency`, `errors` | — | Nome de perfil em `profiles.latency`/`profiles.errors`; nome inexistente torna a configuração inválida |
-| `status` | `active` | `active`, `suspended`, `banned` ou `expired` |
-| `expires_at` | — | Expiração da chave |
+| `status` | `active` | `active` (autentica), `suspended` (recusada como conta suspensa), `banned`, `revoked` ou `deactivated` (os três: recusada como conta banida) ou `expired` (recusada como chave expirada); outro valor torna a configuração inválida |
+| `expires_at` | — | Expiração da chave: data e hora em RFC 3339, entre aspas (ex.: `"2027-01-31T23:59:59Z"` ou `"2027-01-31T20:59:59-03:00"`); passado esse instante a chave é recusada como expirada. Outro formato (só a data `2027-01-31`, por exemplo) torna a configuração inválida |
 | `models` | todos | Allowlist de modelos |
 | `service_account` | `false` | No `opencode`, a chave é de uma service account: fora da cota Go, cobrada no saldo e sem acesso aos budgets do Console ([OpenCode](#opencode)) |
 

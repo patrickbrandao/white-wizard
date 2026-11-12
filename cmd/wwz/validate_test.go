@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func tmpYAML(t *testing.T, dir, name, body string) string {
@@ -196,12 +197,97 @@ func TestValidateServerChecks(t *testing.T) {
 	if code, out, errs := runWWZ(t, "validate", "-config", tmpYAML(t, dir, "tp-ok.yaml", "server: {trusted_proxies: ['10.0.0.0/8']}\n")); code != exitOK {
 		t.Errorf("valid CIDR: code %d %s%s", code, out, errs)
 	}
-	code, _, errs := runWWZ(t, "validate", "-config", tmpYAML(t, dir, "st.yaml", "keys: [{key: k, status: gone}]\n"))
-	if code == exitOK {
-		t.Skip("defeito → tarefa nova: keys[].status fora de active/suspended/banned/expired é aceito por `wwz validate` (spec 003, descrição de keys[])")
+	for y, field := range map[string]string{
+		"keys: [{key: k, status: gone}]\n":               `keys[0].status`,
+		"keys: [{key: k, expires_at: \"2026-01-01\"}]\n": `keys[0].expires_at`,
+	} {
+		code, _, errs := runWWZ(t, "validate", "-config", tmpYAML(t, dir, "key.yaml", y))
+		if code != exitError || !strings.Contains(errs, "config: "+field) {
+			t.Errorf("%q: code %d, want the error to cite %s: %s", y, code, field, errs)
+		}
 	}
-	if !strings.Contains(errs, "status") {
-		t.Errorf("status error does not cite the field: %s", errs)
+	for _, y := range []string{
+		"keys: [{key: k, status: revoked}]\n",
+		"keys: [{key: k, status: suspended, expires_at: \"2027-01-31T23:59:59Z\"}]\n",
+	} {
+		if code, out, errs := runWWZ(t, "validate", "-config", tmpYAML(t, dir, "key-ok.yaml", y)); code != exitOK {
+			t.Errorf("%q: code %d %s%s", y, code, out, errs)
+		}
+	}
+}
+
+// TestKeyStatusAndExpiresAtRefusedEverywhere: an unknown keys[].status and a
+// keys[].expires_at outside RFC 3339 are refused by the boot of `wwz serve`,
+// by the file reload and by a patch of POST /admin/config, citing the field,
+// and the previous configuration stays; a valid expires_at survives the
+// patch round trip as written (spec 003).
+func TestKeyStatusAndExpiresAtRefusedEverywhere(t *testing.T) {
+	cleanEnv(t)
+	dir := t.TempDir()
+	bad := map[string]string{
+		"keys[0].status":     "keys:\n  - {key: fake-key-k, label: k, status: gone}\n",
+		"keys[0].expires_at": "keys:\n  - {key: fake-key-k, label: k, expires_at: \"2026-01-01\"}\n",
+	}
+	for field, y := range bad {
+		var out, errb bytes.Buffer
+		// The deadline only matters if the boot is not refused: the server
+		// would otherwise run until the test binary times out.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		code := run(ctx, []string{"serve", "-config", tmpYAML(t, dir, "boot.yaml", y), "-port", "0", "-admin-port", "0"}, &out, &errb)
+		cancel()
+		if code != exitError || !strings.Contains(out.String()+errb.String(), "config: "+field) {
+			t.Errorf("boot: code %d, want %s: %s%s", code, field, out.String(), errb.String())
+		}
+	}
+	const good = "server: {seed: 7}\nkeys:\n  - {key: fake-key-k, label: k}\n"
+	p := filepath.Join(dir, "reload.yaml")
+	writeFile(t, p, good)
+	in := startServe(t, "-config", p)
+	admin := map[string]string{"Content-Type": "application/json"}
+	chat := func() int {
+		h := map[string]string{"Authorization": "Bearer fake-key-k", "Content-Type": "application/json"}
+		code, _, _ := do(t, "POST", url(in.a.Data, "/v1/chat/completions"), h, `{"model":"wwz-fast","messages":[{"role":"user","content":"hi"}]}`)
+		return code
+	}
+	for field, y := range bad {
+		writeFile(t, p, "server: {seed: 7}\n"+y)
+		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), nil, ""); code != 400 || !strings.Contains(body, "config: "+field) {
+			t.Errorf("reload: %d, want %s: %s", code, field, body)
+		}
+	}
+	writeFile(t, p, good)
+	for field, patch := range map[string]string{
+		"keys[0].status":     `{"keys":{"k":{"status":"gone"}}}`,
+		"keys[0].expires_at": `{"keys":{"k":{"expires_at":"2026-01-01"}}}`,
+	} {
+		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, patch); code != 400 || !strings.Contains(body, "config: "+field) {
+			t.Errorf("patch: %d, want %s: %s", code, field, body)
+		}
+	}
+	if code := chat(); code != 200 {
+		t.Fatalf("key after the refused changes: %d", code)
+	}
+	// A valid date in the future is kept as written by the patch and by the
+	// round trip of the whole document; a past one expires the key.
+	const future = "2999-01-31T20:59:59-03:00"
+	if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, `{"keys":{"k":{"expires_at":"`+future+`"}}}`); code != 200 {
+		t.Fatalf("patch with a valid expires_at: %d %s", code, body)
+	}
+	code, _, doc := do(t, "GET", url(in.a.Admin, "/admin/config"), nil, "")
+	if code != 200 || !strings.Contains(doc, `"expires_at":"`+future+`"`) {
+		t.Fatalf("expires_at not kept as written: %d %s", code, doc)
+	}
+	if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, `{"keys":{"k":{"status":"active"}}}`); code != 200 {
+		t.Fatalf("second patch over the kept expires_at: %d %s", code, body)
+	}
+	if code := chat(); code != 200 {
+		t.Fatalf("key with a future expires_at: %d", code)
+	}
+	if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, `{"keys":{"k":{"expires_at":"2000-01-01T00:00:00Z"}}}`); code != 200 {
+		t.Fatalf("patch with a past expires_at: %d %s", code, body)
+	}
+	if code := chat(); code != 401 {
+		t.Fatalf("key with a past expires_at: %d, want 401", code)
 	}
 }
 

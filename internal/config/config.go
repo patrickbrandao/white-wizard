@@ -130,14 +130,19 @@ type KeyConfig struct {
 	Limits    *Limits  `yaml:"limits"`
 	Latency   string   `yaml:"latency"` // profile override
 	Errors    string   `yaml:"errors"`
-	Status    string   `yaml:"status"` // active | suspended | banned | expired
-	ExpiresAt string   `yaml:"expires_at"`
-	Models    []string `yaml:"models"` // allowlist; empty = all
+	Status    string   `yaml:"status"`     // one of keyStatuses; empty = active
+	ExpiresAt string   `yaml:"expires_at"` // RFC 3339 date-time; empty = never
+	Models    []string `yaml:"models"`     // allowlist; empty = all
 	// ServiceAccount: the key belongs to a service account, not to a
 	// member (OpenCode: outside the Go quota and the Console budgets; ADR
 	// 0072). Drivers without the notion ignore it.
 	ServiceAccount bool `yaml:"service_account,omitempty"`
 }
+
+// keyStatuses are the accepted values of keys[].status: active
+// authenticates; suspended, banned and expired are refused as such; revoked
+// and deactivated are refused like banned.
+var keyStatuses = []string{"active", "suspended", "banned", "expired", "revoked", "deactivated"}
 
 // Limits are rate and spend limits of an entity.
 type Limits struct {
@@ -689,6 +694,16 @@ func (c *Config) Validate() error {
 		}
 		if k.Tier != "" && !ValidTierName(k.Tier) {
 			return fmt.Errorf("config: keys[%d].tier: invalid tier name %q (want [A-Za-z0-9._-]{1,64})", i, k.Tier)
+		}
+		// An unknown status or an unparseable date would leave the key
+		// active forever: authentication only acts on the values it knows.
+		if k.Status != "" && !slices.Contains(keyStatuses, k.Status) {
+			return fmt.Errorf("config: keys[%d].status must be one of %s, got %q", i, strings.Join(keyStatuses, ", "), k.Status)
+		}
+		if k.ExpiresAt != "" {
+			if _, err := time.Parse(time.RFC3339, k.ExpiresAt); err != nil {
+				return fmt.Errorf("config: keys[%d].expires_at must be an RFC 3339 date-time (e.g. 2027-01-31T23:59:59Z), got %q", i, k.ExpiresAt)
+			}
 		}
 		// A key's profile overrides must exist at load time; otherwise
 		// every request with that key would fail with a 500.

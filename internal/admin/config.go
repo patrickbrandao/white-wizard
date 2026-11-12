@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -19,7 +20,8 @@ import (
 )
 
 // masked replaces secrets in GET /admin/config. A patch that sends it back
-// keeps the current secret.
+// keeps the current secret (keepSecrets); it is never accepted as a secret
+// itself (refuseMasked).
 const masked = "***"
 
 // namedLists are the configuration lists addressed by name in a patch.
@@ -112,12 +114,17 @@ func (s *Server) Patch(patch []byte) (*config.Config, error) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	doc := Document(s.eng.Config())
-	keepSecrets(pm)
+	if err := keepSecrets(doc, pm); err != nil {
+		return nil, err
+	}
 	if err := applyPatch(doc, pm); err != nil {
 		return nil, err
 	}
 	c, err := config.Parse(mustMarshalYAML(normalize(doc)))
 	if err != nil {
+		return nil, err
+	}
+	if err := refuseMasked(c); err != nil {
 		return nil, err
 	}
 	if err := s.applyLocked(c); err != nil {
@@ -198,8 +205,14 @@ func maskField(doc map[string]any, section, field string) {
 	}
 }
 
-// keepSecrets drops masked secrets from a patch so the current ones stay.
-func keepSecrets(p map[string]any) {
+// keepSecrets resolves the masked secrets of patch p against doc, the current
+// document, so the current ones stay. admin.token and store.password leave
+// the patch. A masked keys[].key stands for the current key of the same
+// label: in the map form it leaves the patch, in the list form (the shape of
+// GET /admin/config, which replaces the whole list) it takes the current
+// value. A masked key that names no single current key is an error: there is
+// nothing to keep, and the mask must not become the key (nor an empty one).
+func keepSecrets(doc, p map[string]any) error {
 	for _, sf := range [][2]string{{"admin", "token"}, {"store", "password"}} {
 		if m, ok := p[sf[0]].(map[string]any); ok && m[sf[1]] == masked {
 			delete(m, sf[1])
@@ -207,12 +220,78 @@ func keepSecrets(p map[string]any) {
 	}
 	switch keys := p["keys"].(type) {
 	case map[string]any:
-		for _, k := range keys {
-			if km, ok := k.(map[string]any); ok && km["key"] == masked {
-				delete(km, "key")
+		cur := keysByLabel(doc)
+		for _, label := range slices.Sorted(maps.Keys(keys)) {
+			km, ok := keys[label].(map[string]any)
+			if !ok || km["key"] != masked {
+				continue
+			}
+			// More than one current key with the label is refused by
+			// patchNamedList, which cannot address it either.
+			if len(cur[label]) == 0 {
+				return fmt.Errorf("patch: keys.%s.key is masked and there is no current key labeled %q to keep", label, label)
+			}
+			delete(km, "key")
+		}
+	case []any:
+		cur := keysByLabel(doc)
+		seen := map[string]bool{}
+		for i, k := range keys {
+			km, ok := k.(map[string]any)
+			if !ok || km["key"] != masked {
+				continue
+			}
+			label, _ := km["label"].(string)
+			if label == "" {
+				return fmt.Errorf("patch: keys[%d].key is masked and the item has no label to find the current key by", i)
+			}
+			if seen[label] {
+				return fmt.Errorf("patch: keys[%d].key is masked and the label %q repeats among the masked keys", i, label)
+			}
+			seen[label] = true
+			switch vals := cur[label]; len(vals) {
+			case 0:
+				return fmt.Errorf("patch: keys[%d].key is masked and there is no current key labeled %q to keep", i, label)
+			case 1:
+				km["key"] = vals[0]
+			default:
+				return fmt.Errorf("patch: keys[%d].key is masked and more than one current key is labeled %q", i, label)
 			}
 		}
 	}
+	return nil
+}
+
+// keysByLabel returns the key values of the current document by label.
+func keysByLabel(doc map[string]any) map[string][]any {
+	out := map[string][]any{}
+	list, _ := doc["keys"].([]any)
+	for _, it := range list {
+		if m, ok := it.(map[string]any); ok {
+			if label, _ := m["label"].(string); label != "" {
+				out[label] = append(out[label], m["key"])
+			}
+		}
+	}
+	return out
+}
+
+// refuseMasked refuses a patched configuration in which a secret is the mask
+// itself: whatever path it came by, the literal of GET /admin/config is never
+// a secret (it would lock the real ones out and let the mask in).
+func refuseMasked(c *config.Config) error {
+	if c.Admin.Token == masked {
+		return fmt.Errorf("patch: admin.token is the mask %q, not a secret", masked)
+	}
+	if c.Store.Password == masked {
+		return fmt.Errorf("patch: store.password is the mask %q, not a secret", masked)
+	}
+	for i := range c.Keys {
+		if c.Keys[i].Key == masked {
+			return fmt.Errorf("patch: keys[%d].key is the mask %q, not a secret", i, masked)
+		}
+	}
+	return nil
 }
 
 func (s *Server) getConfig(w http.ResponseWriter, _ *http.Request) {

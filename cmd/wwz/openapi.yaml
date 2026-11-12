@@ -150,8 +150,18 @@ paths:
         - Corpo JSON: merge patch (RFC 7396) sobre o documento efetivo. Listas de itens nomeados
           são endereçadas por nome como mapa: `models` por `id`, `keys` por `label`,
           `drivers` por `mount`. Ex.: `{"models": {"gpt-5-sim": {"errors": {"rate": 30}}}}`.
-          `null` remove a chave.
+          `null` remove a chave. Uma lista enviada como array substitui a lista inteira.
         - Corpo vazio: recarrega o arquivo de configuração do disco (mesmo efeito do SIGHUP).
+
+        A máscara `"***"` devolvida pelo `GET` mantém o segredo atual quando volta no patch:
+        `admin.token`, `store.password` e `keys[].key`, nas duas formas de `keys`. No mapa por
+        `label`, a chave atual desse label fica como está; na lista (a forma do `GET`), cada item
+        com `key: "***"` recebe a chave atual do item de mesmo `label`. Assim, reenviar o corpo do
+        `GET` sem alterações não muda nenhum segredo. Item com `key: "***"` sem exatamente uma
+        chave atual com esse `label` (label novo, ausente, repetido entre os itens mascarados da
+        lista ou usado por mais de uma chave atual) é recusado com 400. `"***"` nunca é aceito
+        como segredo: depois do merge, `admin.token`, `store.password` ou `keys[].key` igual a
+        `"***"` devolve 400.
 
         Se o resultado não valida, nada é aplicado e a configuração anterior continua valendo (I23).
       requestBody:

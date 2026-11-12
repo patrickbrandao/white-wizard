@@ -76,13 +76,16 @@ def test_function_call(gem):
     r = gem.models.generate_content(model="wwz-tools", contents="Weather in Paris?", config=cfg)
     calls = r.function_calls
     assert calls and calls[0].name == "get_weather"
+    # O Schema vai com os tipos em maiúsculas (OBJECT, STRING): os argumentos seguem o schema (spec 007).
     assert isinstance(calls[0].args, dict)
+    assert isinstance(calls[0].args.get("city"), str) and calls[0].args["city"]
     assert calls[0].id.startswith("call_")
     part = r.candidates[0].content.parts[[p.function_call is not None for p in r.candidates[0].content.parts].index(True)]
     assert part.thought_signature
     stream = list(gem.models.generate_content_stream(model="wwz-tools", contents="Weather in Paris?", config=cfg))
     streamed = [p.function_call for c in stream for p in (c.candidates[0].content.parts or []) if p.function_call]
     assert streamed and streamed[0].name == "get_weather"
+    assert isinstance(streamed[0].args.get("city"), str) and streamed[0].args["city"]
 
 
 def test_thoughts(gem):

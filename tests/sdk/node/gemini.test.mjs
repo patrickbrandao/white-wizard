@@ -59,13 +59,18 @@ describe('gemini (@google/genai)', { skip: SKIP }, () => {
     const calls = r.functionCalls;
     assert.ok(calls?.length);
     assert.equal(calls[0].name, 'get_weather');
+    // O Schema vai com os tipos em maiúsculas (OBJECT, STRING): os argumentos seguem o schema (spec 007).
     assert.equal(typeof calls[0].args, 'object');
+    assert.equal(typeof calls[0].args.city, 'string');
+    assert.ok(calls[0].args.city.length > 0, 'args.city vazio');
     assert.match(calls[0].id, /^call_\d{6}$/);
     const streamed = [];
     for await (const c of await ai.models.generateContentStream({ model: 'wwz-tools', contents: 'Weather in Paris?', config })) {
       streamed.push(...(c.functionCalls ?? []));
     }
     assert.equal(streamed[0]?.name, 'get_weather');
+    assert.equal(typeof streamed[0].args?.city, 'string');
+    assert.ok(streamed[0].args.city.length > 0, 'args.city vazio no stream');
   });
 
   test('thoughts com includeThoughts', async () => {

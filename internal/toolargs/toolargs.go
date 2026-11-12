@@ -136,10 +136,10 @@ type rawSchema struct {
 	ExclusiveMin         *float64              `json:"exclusiveMinimum"`
 	ExclusiveMax         *float64              `json:"exclusiveMaximum"`
 	MultipleOf           *float64              `json:"multipleOf"`
-	MinLength            *int                  `json:"minLength"`
-	MaxLength            *int                  `json:"maxLength"`
-	MinItems             *int                  `json:"minItems"`
-	MaxItems             *int                  `json:"maxItems"`
+	MinLength            *size                 `json:"minLength"`
+	MaxLength            *size                 `json:"maxLength"`
+	MinItems             *size                 `json:"minItems"`
+	MaxItems             *size                 `json:"maxItems"`
 	Format               string                `json:"format"`
 	Pattern              string                `json:"pattern"`
 	OneOf                []*rawSchema          `json:"oneOf"`
@@ -151,6 +151,22 @@ type rawSchema struct {
 	Defs                 map[string]*rawSchema `json:"$defs"`
 	Definitions          map[string]*rawSchema `json:"definitions"`
 	AdditionalProperties json.RawMessage       `json:"additionalProperties"`
+}
+
+// size is a minItems, maxItems, minLength or maxLength: a JSON integer, or
+// the same integer in a string. Gemini's Schema declares these fields int64,
+// which proto JSON also writes as a string ("minItems": "2").
+type size int
+
+func (n *size) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var s string
+		_ = json.Unmarshal(b, &s) // b is a JSON string: the decoder checked it
+		b = []byte(s)
+	}
+	v, err := strconv.Atoi(string(b))
+	*n = size(v)
+	return err
 }
 
 // schemaCache keeps compiled schemas by content. A hit is lock-free; writers
@@ -320,16 +336,19 @@ func convert(r *rawSchema) *Schema {
 	s := &Schema{
 		Required: r.Required, Enum: r.Enum, Const: r.Const, Minimum: r.Minimum, Maximum: r.Maximum,
 		ExclusiveMin: r.ExclusiveMin, ExclusiveMax: r.ExclusiveMax, MultipleOf: r.MultipleOf,
-		MinLength: r.MinLength, MaxLength: r.MaxLength, MinItems: r.MinItems, MaxItems: r.MaxItems,
+		MinLength: (*int)(r.MinLength), MaxLength: (*int)(r.MaxLength), MinItems: (*int)(r.MinItems), MaxItems: (*int)(r.MaxItems),
 		Format: r.Format, Pattern: r.Pattern, Ref: r.Ref, Default: r.Default, Description: r.Description,
 	}
+	// The types are kept in lower case, as JSON Schema names them: Gemini's
+	// Schema names them in upper case (OBJECT, STRING, ...), as its SDKs send
+	// them.
 	switch t := r.Type.(type) {
 	case string:
-		s.Type = []string{t}
+		s.Type = []string{strings.ToLower(t)}
 	case []any:
 		for _, x := range t {
 			if str, ok := x.(string); ok {
-				s.Type = append(s.Type, str)
+				s.Type = append(s.Type, strings.ToLower(str))
 			}
 		}
 	}

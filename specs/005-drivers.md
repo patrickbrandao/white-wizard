@@ -34,6 +34,7 @@ Interface comum de driver, divisão driver × núcleo e registro de novos driver
 - [specs/decisions/0068-lote-de-specs-da-auditoria-do-done.md](decisions/0068-lote-de-specs-da-auditoria-do-done.md)
 - [specs/decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md](decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md)
 - [specs/decisions/0074-assinatura-oauth-e-cliente-claude-code.md](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 3: `Ping` só depois do `Start`; `core.StreamPreparer`)
 
 ## Comportamento
 
@@ -102,6 +103,8 @@ Nomes da interface (c) em `internal/driver` (task 443):
   O engine monta os sujeitos e o débito a partir disso (spec 010). Hoje só o `opencode` as implementa; driver sem elas segue cobrando como antes.
 
 `core.StreamWriter` recebe eventos abstratos (`Start`, `ReasoningDelta`, `TextDelta`, `ToolCallStart`, `ToolArgsDelta`, `ToolCallEnd`, `Usage`, `Finish`, `Error`, `Ping`) e cada driver traduz para seu formato: o driver OpenAI emite `chat.completion.chunk`; o Anthropic emite `content_block_start` e companhia; o OpenRouter emite o chunk OpenAI com `provider` e `usage.cost`; o OpenCode emite o dialeto que a seção 16.3 descrever; o Gemini emite um `GenerateContentResponse` completo por evento (`data:` com `?alt=sse`, elementos de array JSON sem ele) com partes `thought: true` para o raciocínio; o Azure emite o chunk OpenAI precedido do chunk de `prompt_filter_results` e com `content_filter_results` por choice.
+
+**Ordem dos eventos e abertura antecipada ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 3).** `Start` vem sempre primeiro: é ele que grava o status e os headers, e no data plane o primeiro byte do corpo envia o cabeçalho da resposta como estiver. O engine nunca chama `Ping` antes do `Start` (spec 008, "Keep-alive"). O `StreamWriter` que abre a resposta por conta própria antes do `Start` (keep-alive de gateway; hoje só o Chat Completions do `openrouter`) implementa a interface opcional `core.StreamPreparer` (`Prepare(resp *core.Response)`), descoberta por asserção de tipo: o engine entrega a resposta planejada logo depois de criar o writer e antes de qualquer espera, e a abertura antecipada grava o mesmo status e os mesmos headers que o `Start` gravaria. Writer sem a interface não escreve nada antes do `Start`.
 
 **Registro.** `driver.Register("openai", openai.New)` em `init()`; a configuração ativa drivers por nome e prefixo de rota:
 

@@ -472,11 +472,15 @@ func (s *Stream) chunkObj(delta Obj, finish any) Obj {
 	return append(head, Field{"choices", s.choices[:]})
 }
 
-func (s *Stream) Start(resp *core.Response) error {
-	s.resp = resp
-	if s.h.Obfuscation && includeObfuscation(s.req) {
-		s.obf = newObfuscator(resp.ID)
+// Open writes the status and every header of the stream, once. Start calls
+// it; a writer that opens the response before Start (OpenRouter's
+// keep-alive) calls it first with the planned response, so the early open
+// carries the headers of any other stream.
+func (s *Stream) Open(resp *core.Response) {
+	if s.started {
+		return
 	}
+	s.started = true
 	s.rw.Status(200)
 	s.rw.Header("Content-Type", "text/event-stream; charset=utf-8")
 	s.rw.Header("Cache-Control", "no-cache")
@@ -486,7 +490,14 @@ func (s *Stream) Start(resp *core.Response) error {
 	for k, v := range resp.Headers {
 		s.rw.Header(k, v)
 	}
-	s.started = true
+}
+
+func (s *Stream) Start(resp *core.Response) error {
+	s.resp = resp
+	if s.h.Obfuscation && includeObfuscation(s.req) {
+		s.obf = newObfuscator(resp.ID)
+	}
+	s.Open(resp)
 	if s.h.KeepAlive != "" {
 		if err := s.w.Comment(s.h.KeepAlive); err != nil {
 			return err

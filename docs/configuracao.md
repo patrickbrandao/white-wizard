@@ -98,7 +98,7 @@ Sem `models`, `keys` ou `drivers`, valem os padrões embutidos descritos em [uso
 | `seed` | 0 | 0 = aleatório |
 | `request_headers` | `true` | Aceita os overrides `x-wwz-*` por requisição |
 | `max_chunks_per_stream` | 100 000 | Teto de chunks de um stream |
-| `ping_interval` | 15 s | Intervalo de `ping` SSE |
+| `ping_interval` | 15 s | Intervalo de `ping` SSE nas pausas depois do primeiro evento do stream; durante a fila e o TTFT nenhum byte sai (exceto o `: OPENROUTER PROCESSING` do chat do OpenRouter) |
 | `trusted_proxies` | vazio | CIDRs cujos `X-Forwarded-For` são aceitos, e também `X-Forwarded-Proto`, `X-Forwarded-Host` e `X-Forwarded-Prefix` na origem das URLs absolutas do wwz ([ADR 0073](../specs/decisions/0073-origem-das-urls-absolutas-do-wwz.md), [drivers.md](drivers.md#origem-das-urls-absolutas)); CIDR inválido é erro |
 | `tls` | — | `cert_file` + `key_file`, ou `self_signed: true` |
 | `max_rps` | 0 | Proteção global (503 no formato do driver); 0 = sem limite |

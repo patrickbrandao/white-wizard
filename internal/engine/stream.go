@@ -126,18 +126,24 @@ type streamState struct {
 	done      <-chan struct{}
 	lastWrite time.Time
 	pingEvery time.Duration
-	sw        core.StreamWriter
-	plan      interface {
+	// started: sw.Start returned. Before it the response is not open, and a
+	// Ping would be the first body byte: the transport would send the
+	// response head without the headers Start writes.
+	started bool
+	sw      core.StreamWriter
+	plan    interface {
 		Wait(time.Duration, <-chan struct{}) bool
 	}
 }
 
-// wait sleeps d, emitting pings when the gap exceeds the ping interval.
+// wait sleeps d, emitting pings when the gap exceeds the ping interval. The
+// wait before Start (queue + TTFT) gets none: no byte leaves before the
+// first event.
 func (st *streamState) wait(d time.Duration) bool {
 	if st.slowTail {
 		d *= 10
 	}
-	if st.pingEvery <= 0 || d <= st.pingEvery {
+	if !st.started || st.pingEvery <= 0 || d <= st.pingEvery {
 		return st.plan.Wait(d, st.done)
 	}
 	for d > 0 {
@@ -160,6 +166,11 @@ func (st *streamState) wait(d time.Duration) bool {
 func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) {
 	drv, req, resp, plan := r.in.Driver, r.req, r.resp, r.plan
 	sw := drv.StreamWriter(w, req, &r.rl)
+	if p, ok := sw.(core.StreamPreparer); ok {
+		// A writer that opens the response before Start (OpenRouter's
+		// keep-alive) needs the planned response for its headers.
+		p.Prepare(resp)
+	}
 	st := &streamState{done: ctx.Done(), pingEvery: r.cfg.Server.PingInterval, sw: sw, plan: plan}
 	// Every wait below is on ctx.Done(): the cancellation fires the plan's
 	// timer, so a wait parks on the timer alone (task 341).
@@ -355,6 +366,7 @@ func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) 
 		r.finishErrKind = "client_gone"
 		return
 	}
+	st.started = true
 	_ = w.Flush()
 	ok := true
 	if timeline {

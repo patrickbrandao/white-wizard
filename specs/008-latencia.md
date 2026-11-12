@@ -21,6 +21,7 @@ Distribuições por etapa, fator de carga, chunking, pacing e relógio lógico (
 - [ ] Overhead p99 próprio < 2 ms entre latência configurada e observada
 - [ ] Um acerto de cache de prompt (spec 007) reduz o TTFT na proporção dos tokens lidos do cache, em todos os `latency.model`, e o `usage` informa os mesmos tokens
 - [ ] `cache_hit_probability` não existe: o perfil que o traz é recusado como campo desconhecido
+- [ ] Stream com fila + TTFT maior que `ping_interval`, no servidor fasthttp, chega com os mesmos headers do stream sem espera e o corpo começa pelo primeiro evento do provedor (exceto o `: OPENROUTER PROCESSING` do chat do OpenRouter); depois do primeiro evento, a pausa maior que `ping_interval` recebe keep-alive ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 3)
 
 ## Fora de escopo
 - Simulação de GPU real
@@ -32,6 +33,7 @@ Distribuições por etapa, fator de carga, chunking, pacing e relógio lógico (
 - [specs/decisions/0030-cache-de-prompt-simulado.md](decisions/0030-cache-de-prompt-simulado.md) (substituída pela 0042)
 - [specs/decisions/0042-fidelidade-total-ao-provedor-real.md](decisions/0042-fidelidade-total-ao-provedor-real.md)
 - [specs/decisions/0046-cache-de-prompt-real-e-detalhes-dos-drivers.md](decisions/0046-cache-de-prompt-real-e-detalhes-dos-drivers.md)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 3: keep-alive só depois do primeiro evento)
 
 ## Comportamento
 
@@ -49,10 +51,12 @@ A latência é composta por etapas independentes, cada uma com sua distribuiçã
 | Emissão de tool call | `tool_call_delay` | Pausa antes do primeiro chunk de cada tool call | 0 ms |
 | Inter-chunk de argumentos | `tool_args_itl` | Entre pedaços de `function.arguments`/`partial_json` | = `itl` |
 | Fechamento | `finish_delay` | Entre o último token e o chunk final com `finish_reason`/`message_stop` + `[DONE]` | 0 ms |
-| Keep-alive | `ping_interval` | Intervalo de `: ping` (OpenAI) ou evento `ping` (Anthropic) durante pausas longas | 15 s |
+| Keep-alive | `ping_interval` | Intervalo de `: ping` (OpenAI) ou evento `ping` (Anthropic) durante pausas longas, só depois do primeiro evento do stream (ver "Keep-alive") | 15 s |
 | Não-streaming | soma de tudo | A resposta inteira é retida pelo tempo total que o stream levaria | — |
 
 **Distribuições.** Cada etapa aceita `fixed`, `uniform {min, max}`, `normal {mean, stddev}`, `lognormal {median, p99}`, `exponential {mean}` ou `pareto {scale, shape}` para caudas longas. Um valor escalar (`ttft: 300ms`) equivale a `fixed`. Valores negativos são truncados em 0; `stddev` limitado a 30 % da média para evitar absurdos.
+
+**Keep-alive ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 3).** O `ping_interval` só vale depois do primeiro evento do stream: nas pausas entre chunks (`itl`, `reasoning_itl`, `tool_call_delay`, `tool_args_itl`), num `delay` de timeline e no `finish_delay`, a espera maior que o intervalo recebe um keep-alive a cada intervalo (`: ping`, evento `ping` ou, no OpenRouter, `: OPENROUTER PROCESSING`). Durante a fila e o TTFT nenhum byte sai, nem status nem headers: a resposta abre no primeiro evento do provedor, com `Content-Type`, os headers do provedor e os `x-wwz-*`, iguais aos de um stream sem espera. Vale também com `clock: logical`. Única exceção: o Chat Completions do OpenRouter, que abre a resposta com `: OPENROUTER PROCESSING` quando a espera passa do intervalo de keep-alive do gateway (spec 006, 16.7), já com todos os headers de um stream sem espera. O que cada provedor real manda num stream cujo primeiro evento demora não foi conferido (spec 006, "Não conferidos no real").
 
 **Fator de carga.** `load_factor: x` multiplica todas as etapas por `1 + (x − 1) × (ativos / concurrency)`; com `concurrency` cheio o tempo é `x` vezes maior. `concurrency` por modelo define também quando a fila começa e quando `max_queue` devolve 503 ou 429.
 

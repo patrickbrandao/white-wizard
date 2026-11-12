@@ -62,12 +62,22 @@ func (p *pingCounter) Ping() error { p.pings++; return nil }
 func TestCoverageStreamStateWait(t *testing.T) {
 	pc := &pingCounter{}
 	fp := &fakePlan{}
-	st := &streamState{pingEvery: 10 * time.Millisecond, sw: pc, plan: fp}
+	st := &streamState{pingEvery: 10 * time.Millisecond, started: true, sw: pc, plan: fp}
 	if !st.wait(25 * time.Millisecond) {
 		t.Fatal("wait")
 	}
 	if pc.pings != 2 || len(fp.waited) != 3 || fp.waited[2] != 5*time.Millisecond {
 		t.Fatalf("pings %d waits %v", pc.pings, fp.waited)
+	}
+	// Before Start the same wait is one piece, without pings: a ping would
+	// be the first body byte, ahead of the headers Start writes.
+	pc0, fp0 := &pingCounter{}, &fakePlan{}
+	st = &streamState{pingEvery: 10 * time.Millisecond, sw: pc0, plan: fp0}
+	if !st.wait(25 * time.Millisecond) {
+		t.Fatal("wait before Start")
+	}
+	if pc0.pings != 0 || len(fp0.waited) != 1 || fp0.waited[0] != 25*time.Millisecond {
+		t.Fatalf("before Start: pings %d waits %v", pc0.pings, fp0.waited)
 	}
 	// slow tail multiplies by ten.
 	fp2 := &fakePlan{}
@@ -78,7 +88,7 @@ func TestCoverageStreamStateWait(t *testing.T) {
 	}
 	// A wait that fails inside the ping loop reports false.
 	fp3 := &fakePlan{failAfter: 2}
-	st = &streamState{pingEvery: time.Millisecond, sw: &pingCounter{}, plan: fp3}
+	st = &streamState{pingEvery: time.Millisecond, started: true, sw: &pingCounter{}, plan: fp3}
 	if st.wait(10 * time.Millisecond) {
 		t.Fatal("cancelled wait must report false")
 	}

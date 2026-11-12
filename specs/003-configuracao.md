@@ -177,7 +177,7 @@ O YAML é lido em modo estrito: campo desconhecido é erro com linha e coluna. V
 | `seed` | 0 | 0 = aleatório |
 | `request_headers` | `true` | Aceita os overrides `x-wwz-*` por requisição |
 | `max_chunks_per_stream` | 100 000 | Teto de chunks de um stream |
-| `ping_interval` | 15 s | Intervalo de `ping` SSE |
+| `ping_interval` | 15 s | Intervalo de `ping` SSE nas pausas depois do primeiro evento do stream (spec 008, "Keep-alive") |
 | `trusted_proxies` | vazio | CIDRs cujos `X-Forwarded-For` são aceitos, e também `X-Forwarded-Proto`, `X-Forwarded-Host` e `X-Forwarded-Prefix` na origem das URLs absolutas do wwz (spec 004, [ADR 0073](decisions/0073-origem-das-urls-absolutas-do-wwz.md)); CIDR inválido é erro |
 | `tls` | — | `cert_file` + `key_file`, ou `self_signed: true` (certificado em memória) |
 | `max_rps` | 0 | Proteção global (GCRA, 503 no formato do driver); 0 = sem limite |

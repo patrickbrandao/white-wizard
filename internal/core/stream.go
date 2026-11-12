@@ -27,7 +27,9 @@ type ResponseWriter interface {
 // wire format. Every driver provides one. The engine calls the methods in this
 // order: Start, then any number of ReasoningDelta / TextDelta /
 // ToolCallStart / ToolArgsDelta / ToolCallEnd / Ping, then exactly one of
-// Finish or Error, then Close.
+// Finish or Error, then Close. Ping never comes before Start: Start writes
+// the status and the headers, and on a real transport the first body byte
+// sends the response head as it is.
 type StreamWriter interface {
 	Start(resp *Response) error
 	ReasoningDelta(text string) error
@@ -44,6 +46,16 @@ type StreamWriter interface {
 	Raw(p []byte) error
 	LastFrame() []byte
 	Close() error
+}
+
+// StreamPreparer is implemented by a StreamWriter that may open the
+// response on its own before Start (a gateway's keep-alive while the first
+// event is awaited). The engine hands it the planned response right after
+// creating the writer and before any wait, so that an early open carries
+// the status and every header Start would write. The writer only reads
+// resp, and not after Start.
+type StreamPreparer interface {
+	Prepare(resp *Response)
 }
 
 // BufferedWriter adapts a bufio.Writer (fasthttp stream body) to ResponseWriter

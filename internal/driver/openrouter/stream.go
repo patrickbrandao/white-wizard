@@ -24,13 +24,18 @@ var processing = []byte(": " + keepAliveComment + "\n\n")
 // stream is the Chat Completions StreamWriter of OpenRouter: the oai
 // chunks plus the gateway's habits. A response that takes longer than
 // keepAliveEvery to begin gets the 200 headers and a PROCESSING comment
-// per interval while it waits; a fast one gets none (observed). The usage
-// chunk always closes the stream, with or without stream_options.
+// per interval while it waits; a fast one gets none (observed). The early
+// open carries the headers of a fast stream: the engine hands the planned
+// response over before it waits (core.StreamPreparer). The usage chunk
+// always closes the stream, with or without stream_options.
 type stream struct {
 	*oai.Stream
 	rw core.ResponseWriter
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// planned is the response the engine will Start with; nil when the
+	// writer runs without the engine.
+	planned  *core.Response
 	timer    *time.Timer
 	born     time.Time
 	every    time.Duration // keepAliveEvery, read once
@@ -65,7 +70,14 @@ func (s *stream) tick() {
 // comment writes the keep-alive, opening the response first if needed.
 // The caller holds mu.
 func (s *stream) comment() error {
-	if !s.opened {
+	switch {
+	case s.opened:
+	case s.planned != nil:
+		// The headers Start would write: the first body byte sends the
+		// response head, and Start cannot add to it afterwards.
+		s.opened = true
+		s.Open(s.planned)
+	default:
 		s.opened = true
 		s.rw.Status(200)
 		s.rw.Header("Content-Type", "text/event-stream")
@@ -86,6 +98,14 @@ func (s *stream) halt() {
 	s.halted = true
 	s.mu.Unlock()
 	s.timer.Stop()
+}
+
+// Prepare receives the planned response before the engine waits for the
+// first event (core.StreamPreparer).
+func (s *stream) Prepare(resp *core.Response) {
+	s.mu.Lock()
+	s.planned = resp
+	s.mu.Unlock()
 }
 
 func (s *stream) Start(resp *core.Response) error {

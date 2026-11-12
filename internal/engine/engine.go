@@ -433,7 +433,10 @@ type request struct {
 	cutAfter      int
 	finishErrKind core.ErrorKind
 	status        int
-	overrides     overrides
+	// finished is set by finish, which runs once per request whatever the
+	// way out of Handle, a panic included (finishPanicked).
+	finished  atomic.Bool
+	overrides overrides
 	// pc is the prompt-cache outcome (nil: no cache for this request).
 	pc *pcState
 	// rs is the Responses API state (nil on the other endpoints).
@@ -906,7 +909,9 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		e.finishDenied(ctx, r, dec)
 		return
 	}
-	// From here on Finish must run.
+	// From here on Finish must run: every return below calls it, and a panic
+	// gets it from the deferred call (spec 010).
+	defer e.finishPanicked(ctx, r)
 	// Chaos.
 	r.chaos = e.Injector.DecideQuery(chaos.Query{Profile: &r.errs, Model: model.ID, Driver: drv.Name(), TestID: r.testID, Outages: r.outages[:]}, r.rng, e.now())
 	if chaosHeaders && r.chaos.Source == "profile" && !r.chaos.Outage {
@@ -987,6 +992,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		st.Stream(func(sw core.ResponseWriter) {
 			defer leave()
 			defer e.M.Streams.Dec(drv.Name())
+			defer e.finishPanicked(ctx, r) // the transport may run this in a goroutine of its own
 			e.stream(ctx, r, sw)
 			e.finish(ctx, r)
 		})
@@ -1707,7 +1713,33 @@ func (e *Engine) balances(ctx context.Context, cfg *config.Config, key *config.K
 	return k, a
 }
 
+// finishPanicked is deferred from the point Check admitted the request, and
+// again in the stream function, which the transport may run in another
+// goroutine. A panic in what runs after Check must not keep what Check took
+// (spec 010): the request is finished here, once, as a server error that
+// delivered nothing (the concurrency slot goes back, the reserved tokens are
+// returned, the event, the record and the request count tell a 500). The
+// panic then goes on to the transport, which logs it and answers the client.
+func (e *Engine) finishPanicked(ctx context.Context, r *request) {
+	p := recover()
+	if p == nil {
+		return
+	}
+	if !r.finished.Load() {
+		r.status, r.finishErrKind, r.resp = 500, core.ErrServerError, nil
+		e.count(r.in.Driver, r.modelLabel(), r.endpoint(), 500)
+		e.record(r)
+		e.finish(ctx, r)
+	}
+	panic(p)
+}
+
+// finish settles the request in the store (Finish) and counts its usage. It
+// runs once per request: a second call does nothing.
 func (e *Engine) finish(ctx context.Context, r *request) {
+	if r.finished.Swap(true) {
+		return
+	}
 	u := core.Usage{}
 	if r.resp != nil {
 		u = r.resp.Usage

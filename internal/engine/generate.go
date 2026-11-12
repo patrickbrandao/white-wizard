@@ -205,7 +205,8 @@ func (e *Engine) plan(r *request) {
 			resp.Content, contentTokens = "", 0
 			hitLength = true
 		} else if contentTokens > 0 {
-			resp.Content = generate.TrimToTokens(r.tk, resp.Content, budget-reasoningTokens-argTokens)
+			// Arguments above max_tokens leave no room for the text.
+			resp.Content = generate.TrimToTokens(r.tk, resp.Content, max(0, budget-reasoningTokens-argTokens))
 			contentTokens = r.tk.Count(resp.Content)
 			hitLength = true
 		}

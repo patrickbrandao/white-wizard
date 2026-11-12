@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -45,6 +47,9 @@ type fastWriter struct {
 	// onClose runs once when the streamed body ends (normally or because the
 	// client went away); the server uses it to stop the disconnect watcher.
 	onClose func()
+	// log gets the panic of a stream function that had already written (see
+	// Stream); nil logs nothing.
+	log *slog.Logger
 
 	// Streaming state, guarded by mu.
 	conn   net.Conn
@@ -56,6 +61,9 @@ type fastWriter struct {
 	fault  core.TransportFault // transport fault that ends the stream
 	broken bool                // a direct write failed
 	wake   chan struct{}       // signals Read: out has data or the stream ended
+	// panicked is the panic of a stream function that had written nothing;
+	// Stream hands it to the handler's goroutine.
+	panicked any
 }
 
 // chunkHead is the room reserved in front of pend for the chunk-size line
@@ -364,16 +372,52 @@ func (w *fastWriter) closeConn() {
 // Stream switches to streaming mode: fn runs in its own goroutine, the
 // handler returns once headers are final and fasthttp pulls the body from
 // Read (see fastWriter).
+//
+// A panic of fn never leaves that goroutine, where it would end the process
+// (see recoverStream). When fn had written nothing, Stream panics with it in
+// the caller's goroutine and the writer is no longer a stream: the handler
+// answers as it does for any panic of the data plane.
 func (w *fastWriter) Stream(fn func(core.ResponseWriter)) {
 	w.startStreaming(w.ctx.Conn())
 	go func() {
 		defer w.markReady()
+		defer w.recoverStream()
 		fn(w)
 		w.endStream()
 	}()
 	<-w.ready
+	w.mu.Lock()
+	p := w.panicked
+	w.mu.Unlock()
+	if p != nil {
+		panic(p)
+	}
 	// Headers are final now (set by Start before the first Write).
 	w.ctx.SetBodyStream(w, -1)
+}
+
+// recoverStream is deferred in the goroutine of the stream function and
+// stops its panic there. Before the first write nothing is committed: the
+// writer leaves streaming mode and keeps the panic for Stream. After it the
+// 200 and part of the body are on their way, so the panic is logged and the
+// stream ends as a reset does: Read fails and the connection is dropped.
+func (w *fastWriter) recoverStream() {
+	p := recover()
+	if p == nil {
+		return
+	}
+	w.mu.Lock()
+	if !w.isReady() {
+		w.streaming, w.panicked = false, p
+		w.mu.Unlock()
+		return
+	}
+	w.fault = core.TransportReset
+	w.signal()
+	w.mu.Unlock()
+	if w.log != nil {
+		w.log.Error("data plane panic in a stream", "panic", p, "stack", string(debug.Stack()))
+	}
 }
 
 // startStreaming switches the writer to streaming over conn.

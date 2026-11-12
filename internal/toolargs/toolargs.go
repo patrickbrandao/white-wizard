@@ -491,7 +491,9 @@ func gen(s *Schema, r *generate.RNG, opt Options, depth int, b *budget) any {
 		if hi < lo {
 			hi = lo
 		}
-		n := r.Between(lo, hi)
+		// A negative size means nothing (best effort, spec 007): the draw is
+		// the one a valid schema gets and a negative result is the empty array.
+		n := max(r.Between(lo, hi), 0)
 		// The schema asks, the ceiling decides: the client's numbers stop at
 		// maxArrayItems, or at the operator's own maximum when that is larger.
 		if limit := max(maxArrayItems, opt.MaxArrayLen); n > limit {
@@ -526,7 +528,15 @@ func gen(s *Schema, r *generate.RNG, opt Options, depth int, b *budget) any {
 		if hi < lo {
 			hi = lo
 		}
-		v := int64(lo) + r.Int64N(int64(hi-lo)+1)
+		v, ok := genInt(r, lo, hi)
+		if !ok {
+			// No int64 is in the range: the bound nearest to them, which is
+			// an integer too (every float64 that far from zero is).
+			if lo >= twoTo63 {
+				return lo
+			}
+			return hi
+		}
 		if s.MultipleOf != nil && *s.MultipleOf > 0 {
 			m := int64(*s.MultipleOf)
 			if m > 0 {
@@ -554,17 +564,68 @@ func gen(s *Schema, r *generate.RNG, opt Options, depth int, b *budget) any {
 		if hi < lo {
 			hi = lo
 		}
-		v := lo + r.Float64()*(hi-lo)
-		if s.MultipleOf != nil && *s.MultipleOf > 0 {
-			v = math.Round(v / *s.MultipleOf) * *s.MultipleOf
+		// Each step below is kept only while it is a number JSON can write:
+		// with bounds near the ends of float64 the width, the multiple or
+		// the rounding to two decimals overflows (best effort, spec 007).
+		f := r.Float64()
+		v := lo + f*(hi-lo)
+		if math.IsInf(hi-lo, 0) {
+			v = lo*(1-f) + hi*f // the same point of the range, without its width
 		}
-		return math.Round(v*100) / 100
+		if s.MultipleOf != nil && *s.MultipleOf > 0 {
+			m := *s.MultipleOf
+			v = finiteOr(math.Round(v/m)*m, v)
+		}
+		return finiteOr(math.Round(v*100)/100, v)
 	case "boolean":
 		return r.IntN(2) == 1
 	case "null":
 		return nil
 	}
 	return "value"
+}
+
+// twoTo63 is 2^63 as a float64: the first value above int64, and the
+// negative of its lowest.
+const twoTo63 = 1 << 63
+
+// genInt draws an integer in [lo, hi], hi >= lo. The bounds are the
+// client's: they may be outside int64 or further apart than an int64 counts
+// (minimum 0 with the maximum of an int64 or uint64 field is already 2^63
+// values). The value then comes from the part of the range int64 holds; ok
+// is false when there is none. A range int64 holds and counts is drawn as it
+// always was, so its arguments do not change.
+func genInt(r *generate.RNG, lo, hi float64) (v int64, ok bool) {
+	if lo >= twoTo63 || hi < -twoTo63 {
+		return 0, false
+	}
+	if span := hi - lo; lo >= -twoTo63 && span < twoTo63 {
+		a := int64(lo)
+		// A maximum of 2^63 or more leaves room for a draw past int64.
+		return a + min(r.Int64N(int64(span)+1), math.MaxInt64-max(a, 0)), true
+	}
+	a, b := int64(math.MinInt64), int64(math.MaxInt64)
+	if lo > -twoTo63 {
+		a = int64(lo)
+	}
+	if hi < twoTo63 {
+		b = int64(hi)
+	}
+	// The width of [a, b] fits a uint64 and wraps like the sum below; only
+	// the whole of int64 has one more value than a uint64 counts.
+	n := uint64(b) - uint64(a) + 1 //nolint:gosec // G115: two's-complement width of an int64 range
+	if n == 0 {
+		return int64(r.Uint64()), true //nolint:gosec // G115: 64 random bits as an int64
+	}
+	return a + int64(r.Uint64N(n)), true //nolint:gosec // G115: the offset wraps into [a, b]
+}
+
+// finiteOr is v when JSON can write it, else fallback.
+func finiteOr(v, fallback float64) float64 {
+	if math.IsInf(v, 0) || math.IsNaN(v) {
+		return fallback
+	}
+	return v
 }
 
 var words = []string{"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"}
@@ -616,7 +677,8 @@ func genString(s *Schema, r *generate.RNG, b *budget) string {
 			out = out[:want]
 		}
 	}
-	if s.MaxLength != nil && len(out) > *s.MaxLength {
+	// A negative maxLength means nothing (best effort, spec 007).
+	if s.MaxLength != nil && *s.MaxLength >= 0 && len(out) > *s.MaxLength {
 		out = out[:*s.MaxLength]
 	}
 	return out
@@ -699,7 +761,8 @@ func Break(s *Schema, valid []byte, kind string, r *generate.RNG) []byte {
 		done := false
 		if s != nil {
 			for k, p := range s.Properties {
-				if len(p.resolve().Enum) > 0 {
+				// A null property, or a $ref to a null definition, is nil.
+				if p = p.resolve(); p != nil && len(p.Enum) > 0 {
 					m[k] = "not-in-enum"
 					done = true
 					break

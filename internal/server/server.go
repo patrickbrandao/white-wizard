@@ -332,6 +332,7 @@ func (s *Server) Handle(ctx *fasthttp.RequestCtx) {
 	fw := newFastWriter(ctx, cancel, s.opts.HangFor, anthropicDialect(m.kind, m.drv))
 	stop := watchDisconnect(ctx.Conn(), cancel)
 	fw.onClose = stop
+	fw.log = s.log
 	in := engine.Input{
 		Driver:    m.drv,
 		Kind:      m.kind,

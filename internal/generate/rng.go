@@ -54,10 +54,17 @@ func (r *RNG) Chance(pct float64) bool {
 	return r.Float64()*100 < pct
 }
 
-// Between returns an int in [lo, hi].
+// Between returns an int in [lo, hi]; lo when hi is not above it. The bounds
+// may be a client's (the sizes in a tool schema), so the width is counted
+// unsigned: hi-lo+1 does not fit an int for [0, MaxInt]. A width an int
+// holds is drawn exactly as IntN draws it.
 func (r *RNG) Between(lo, hi int) int {
 	if hi <= lo {
 		return lo
 	}
-	return lo + r.IntN(hi-lo+1)
+	n := uint64(hi) - uint64(lo) + 1 //nolint:gosec // G115: two's-complement width of an int range
+	if n == 0 {
+		return int(r.Uint64()) //nolint:gosec // G115: the whole range of int, 64 random bits
+	}
+	return lo + int(r.Uint64N(n)) //nolint:gosec // G115: the offset wraps into [lo, hi]
 }

@@ -123,8 +123,12 @@ func (g *Generator) Reasoning(r *RNG, target int) string {
 	return TrimToTokens(g.Tokenizer, b.String(), target)
 }
 
-// TrimToTokens cuts text to at most max tokens on a token boundary.
+// TrimToTokens cuts text to at most max tokens on a token boundary. A
+// negative max is no room at all: the text is cut to nothing.
 func TrimToTokens(tk Tokenizer, text string, max int) string {
+	if max < 0 {
+		max = 0
+	}
 	if s, ok := tk.(Simulated); ok && utf8.ValidString(text) {
 		// Each yields Split's tokens as substrings of text: the cut is a
 		// prefix, found without building the token list (task 270).

@@ -15,6 +15,7 @@ func concurrencyCases() []testCase {
 		{"CheckIncrementsFinishReleases", testConcurrencySlots},
 		{"QueueMode", testConcurrencyQueue},
 		{"FinishWithoutCheckNeverGoesNegative", testConcurrencyNoNegative},
+		{"ServerErrorFinishReleases", testConcurrencyServerError},
 	}
 }
 
@@ -52,6 +53,19 @@ func testConcurrencyNoNegative(t T, s limits.Store) {
 	if n := countAllowed(t, s, 3, limits.CheckRequest{Subjects: subs(ks), Now: now}); n != 1 {
 		t.Fatalf("allowed %d with concurrency 1 after stray Finish, want 1", n)
 	}
+}
+
+// testConcurrencyServerError: the Finish of a request that ended in a
+// server error and delivered nothing (what the engine sends when it panics
+// after Check, spec 010) gives the slot back like any other.
+func testConcurrencyServerError(t T, s limits.Store) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{Concurrency: 1})
+	req := limits.CheckRequest{Subjects: subs(ks), EstPromptTokens: 10, EstOutputTokens: 100, Now: now, RequestID: "req-panic"}
+	mustAllow(t, check(t, s, req), "the only slot")
+	mustDeny(t, check(t, s, req), keyEnt, "concurrency", "slot taken")
+	finish(t, s, limits.FinishRequest{Subjects: subs(ks), RequestID: "req-panic", Now: now, EstOutputTokens: 100, Status: 500, ErrorKind: core.ErrServerError})
+	mustAllow(t, check(t, s, req), "slot released by the Finish of a server error")
 }
 
 func multiLevelCases() []testCase {

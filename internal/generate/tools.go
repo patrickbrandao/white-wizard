@@ -467,48 +467,80 @@ func (n *jsonNode) get(k string) *jsonNode {
 }
 
 // parseJSON parses raw keeping the order of object keys; invalid JSON is
-// absent.
+// absent. It reads raw in one pass, without a copy of the value per level
+// of nesting (a tool schema comes from the client): the time is linear in
+// len(raw) whatever the depth, and the tree takes one node per value (about
+// 144 bytes) plus the text of the scalars and of the keys.
 func parseJSON(raw []byte) *jsonNode {
 	if !json.Valid(raw) {
 		return absent
 	}
-	return parseValue(raw)
+	n, _ := parseAt(raw, skipSpace(raw, 0))
+	return n
 }
 
-// parseValue parses valid JSON.
-func parseValue(raw []byte) *jsonNode {
-	raw = bytes.TrimSpace(raw)
-	switch raw[0] {
+// parseAt parses the value that starts at raw[i] and returns it with the
+// index after it. raw is valid JSON (parseJSON checked): every byte read
+// here exists, and the recursion is as deep as json.Valid lets the nesting
+// be (10 000 levels).
+func parseAt(raw []byte, i int) (*jsonNode, int) {
+	switch raw[i] {
 	case '{':
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		_, _ = dec.Token()
 		n := &jsonNode{kind: '{'}
-		for dec.More() {
-			t, _ := dec.Token()
-			k, _ := t.(string)
-			var v json.RawMessage
-			_ = dec.Decode(&v)
+		for i = skipSpace(raw, i+1); raw[i] != '}'; i = skipSpace(raw, i) {
+			end := stringEnd(raw, i)
+			var k string
+			_ = json.Unmarshal(raw[i:end], &k)
 			kr, _ := json.Marshal(k)
+			var v *jsonNode
+			v, i = parseAt(raw, skipSpace(raw, skipSpace(raw, end)+1)) // past the ':'
 			n.keys = append(n.keys, k)
 			n.keyRaw = append(n.keyRaw, string(kr))
-			n.vals = append(n.vals, parseValue(v))
+			n.vals = append(n.vals, v)
+			if i = skipSpace(raw, i); raw[i] == ',' {
+				i++
+			}
 		}
-		return n
+		return n, i + 1
 	case '[':
-		var items []json.RawMessage
-		_ = json.Unmarshal(raw, &items)
 		n := &jsonNode{kind: '['}
-		for _, it := range items {
-			n.items = append(n.items, parseValue(it))
+		for i = skipSpace(raw, i+1); raw[i] != ']'; i = skipSpace(raw, i) {
+			var it *jsonNode
+			it, i = parseAt(raw, i)
+			n.items = append(n.items, it)
+			if i = skipSpace(raw, i); raw[i] == ',' {
+				i++
+			}
 		}
-		return n
+		return n, i + 1
+	case '"':
+		end := stringEnd(raw, i)
+		n := &jsonNode{kind: '"', raw: string(raw[i:end])}
+		_ = json.Unmarshal(raw[i:end], &n.str)
+		return n, end
 	}
-	var buf bytes.Buffer
-	_ = json.Compact(&buf, raw)
-	n := &jsonNode{kind: 'v', raw: buf.String()}
-	if raw[0] == '"' {
-		n.kind = '"'
-		_ = json.Unmarshal(raw, &n.str)
+	end := i // a number, true, false or null: up to the next delimiter
+	for end < len(raw) && strings.IndexByte(",]} \t\r\n", raw[end]) < 0 {
+		end++
 	}
-	return n
+	return &jsonNode{kind: 'v', raw: string(raw[i:end])}, end
+}
+
+// skipSpace returns the index of the first byte of raw at or after i that
+// is not JSON whitespace.
+func skipSpace(raw []byte, i int) int {
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// stringEnd returns the index after the JSON string that starts at raw[i].
+func stringEnd(raw []byte, i int) int {
+	for i++; raw[i] != '"'; i++ {
+		if raw[i] == '\\' {
+			i++
+		}
+	}
+	return i + 1
 }

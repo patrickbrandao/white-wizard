@@ -673,6 +673,7 @@ Inventário do que o wwz faz sem ter conferido no provedor real ([ADR 0042](deci
 - Bytes exatos dos 429 e 5xx; `usage: null` em stream sem `include_usage`; a máscara da chave no 401 quando a chave tem menos de 12 caracteres.
 - Forma real de `openai-organization` em organizações (com a chave usada o real devolve `user-…`); o 401 em `/v1/models`.
 - `/v1/completions` (os modelos estão aposentados no real); campos de requisição que dependem do modelo; `cache_write_tokens_details` e o TTL dos modelos gpt-5.6 em diante (a chave não tinha gpt-5.x).
+- Structured Outputs, aninhamento do schema: a conferência de `strict: true` percorre a raiz e 32 níveis abaixo dela e aceita sem conferir o que estiver mais fundo ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 1; spec 004, "Profundidade da conferência `strict`"). O limite real de aninhamento de um schema estrito e o status, o `code` e o texto do erro que o real devolve além dele não foram conferidos (o 400 não tem custo: falta a fixture em `testdata/real/openai/validation/`).
 - Responses API (`/v1/responses`): itens de raciocínio, `summary` e `encrypted_content` (a chave não tinha modelo de raciocínio); `event: error` e `response.failed` no meio do stream; `output_tokens` com várias tool calls; eco de tools embutidas (`web_search`); 400 de prompt; `refusal`; `content_filter` → `incomplete`; `: ping`; tipos de `instructions`, `metadata` e `include`; headers de sucesso; o hash derivado do cache no encadeamento por `previous_response_id`; `gpt-4.1` na Responses.
 
 **Anthropic (Claude API)**

@@ -46,6 +46,9 @@ func validateGeneration(path string, g GenerationProfile) error {
 	if g.Mode != "" && !slices.Contains(GenerationModes, g.Mode) {
 		return fmt.Errorf("config: %s.mode: unknown mode %q (want random, echo, lorem, dataset, template or json)", path, g.Mode)
 	}
+	if err := g.OutputTokens.validate(path + ".output_tokens"); err != nil {
+		return err
+	}
 	if g.Mode != "dataset" {
 		return nil // dataset_path with another mode is accepted and ignored
 	}

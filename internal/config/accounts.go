@@ -187,9 +187,9 @@ func (c *Config) Promotion(tier string, u PromotionUsage) (next string, ok bool)
 	return t.Next, true
 }
 
-// Warnings lists the legacy forms Validate translated (ADR 0048) and the
-// accounts[] and projects[] entries no key refers to: valid, but probably a
-// typo.
+// Warnings lists the legacy forms Validate translated (ADR 0048), the
+// accounts[] and projects[] entries no key refers to and the latency
+// profiles whose load_factor cannot act: valid, but probably a mistake.
 func (c *Config) Warnings() []string {
 	accts, projs := map[string]bool{}, map[string]bool{}
 	for _, k := range c.Keys {
@@ -205,6 +205,31 @@ func (c *Config) Warnings() []string {
 	for i, p := range c.Projects {
 		if !projs[p.ID] {
 			w = append(w, fmt.Sprintf("config: projects[%d] %q is not referenced by any key", i, p.ID))
+		}
+	}
+	return append(w, c.loadFactorWarnings()...)
+}
+
+// loadFactorWarnings names the latency profiles, named and inline, with a
+// load_factor above 1 and no concurrency: the factor never acts (spec 008).
+// The built-in llama-70b-like is like that on purpose (llama70bLikeProfile)
+// and is not reported while it is the built-in one.
+func (c *Config) loadFactorWarnings() []string {
+	var w []string
+	const msg = "config: %s: load_factor %v has no effect without concurrency"
+	for _, name := range slices.Sorted(maps.Keys(c.Profiles.Latency)) {
+		p := c.Profiles.Latency[name]
+		if p.inertLoadFactor() && (name != llama70bLike || !reflect.DeepEqual(p, llama70bLikeProfile())) {
+			w = append(w, fmt.Sprintf(msg, "profiles.latency."+name, p.LoadFactor))
+		}
+	}
+	for i := range c.Models {
+		m := &c.Models[i]
+		if !isInline(m.Latency) {
+			continue
+		}
+		if p, err := c.LatencyFor(m); err == nil && p.inertLoadFactor() {
+			w = append(w, fmt.Sprintf(msg, fmt.Sprintf("models[%s].latency", m.ID), p.LoadFactor))
 		}
 	}
 	return w

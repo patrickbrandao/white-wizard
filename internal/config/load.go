@@ -35,12 +35,17 @@ func (d *Dist) UnmarshalYAML(b []byte) error {
 		*d = Dist{Kind: "fixed", Value: dur}
 		return nil
 	}
+	// Strict like the rest of the YAML: a mistyped parameter (stdev) is an
+	// error instead of a distribution without it.
 	type plain Dist
 	var p plain
-	if err := yaml.Unmarshal(b, &p); err != nil {
+	if err := yaml.UnmarshalWithOptions(b, &p, yaml.Strict()); err != nil {
 		return err
 	}
 	*d = Dist(p)
+	if err := d.checkKind(); err != nil {
+		return fmt.Errorf("latency: %w", err)
+	}
 	if d.Kind == "" {
 		switch {
 		case d.Mean != 0 && d.StdDev != 0:
@@ -51,7 +56,26 @@ func (d *Dist) UnmarshalYAML(b []byte) error {
 			d.Kind = "uniform"
 		case d.Mean != 0:
 			d.Kind = "exponential"
+		case d.Value != 0:
+			d.Kind = "fixed"
+		case d.Scale != 0:
+			d.Kind = "pareto" // scale belongs to no other distribution
 		default:
+			// No value and no distribution: parameters left alone would be
+			// a fixed zero delay in silence.
+			var alone []string
+			if d.StdDev != 0 {
+				alone = append(alone, "stddev")
+			}
+			if d.P99 != 0 {
+				alone = append(alone, "p99")
+			}
+			if d.Shape != 0 {
+				alone = append(alone, "shape")
+			}
+			if len(alone) > 0 {
+				return fmt.Errorf("latency: cannot infer dist from %s; set dist", strings.Join(alone, ", "))
+			}
 			d.Kind = "fixed"
 		}
 	}
@@ -92,6 +116,22 @@ func Parse(data []byte) (*Config, error) {
 	}
 	c.inline = &inlineProfiles{}
 	return c, nil
+}
+
+// llama70bLike is the built-in latency profile that carries a load factor.
+const llama70bLike = "llama-70b-like"
+
+// llama70bLikeProfile is that profile. Its load_factor comes without
+// concurrency, so it does not act as shipped (spec 008): it starts to act
+// when the operator gives the profile a concurrency, e.g. by a patch of
+// POST /admin/config. Adding a concurrency here would change the latency
+// and the queue of every model that already uses the profile.
+func llama70bLikeProfile() LatencyProfile {
+	return LatencyProfile{
+		TTFT:       &Dist{Kind: "normal", Mean: 600 * time.Millisecond, StdDev: 150 * time.Millisecond},
+		ITL:        &Dist{Kind: "normal", Mean: 25 * time.Millisecond, StdDev: 6 * time.Millisecond},
+		LoadFactor: 2,
+	}
 }
 
 // ApplyEnv overrides selected fields from WWZ_* variables.
@@ -251,12 +291,8 @@ func ApplyDefaults(c *Config) {
 			ITL:  &Dist{Kind: "normal", Mean: 12 * time.Millisecond, StdDev: 3 * time.Millisecond},
 		}
 	}
-	if _, ok := c.Profiles.Latency["llama-70b-like"]; !ok {
-		c.Profiles.Latency["llama-70b-like"] = LatencyProfile{
-			TTFT:       &Dist{Kind: "normal", Mean: 600 * time.Millisecond, StdDev: 150 * time.Millisecond},
-			ITL:        &Dist{Kind: "normal", Mean: 25 * time.Millisecond, StdDev: 6 * time.Millisecond},
-			LoadFactor: 2,
-		}
+	if _, ok := c.Profiles.Latency[llama70bLike]; !ok {
+		c.Profiles.Latency[llama70bLike] = llama70bLikeProfile()
 	}
 	if _, ok := c.Profiles.Latency["deepseek-r1-like"]; !ok {
 		c.Profiles.Latency["deepseek-r1-like"] = LatencyProfile{

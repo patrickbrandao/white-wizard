@@ -54,10 +54,9 @@ func ValidateProfile(p *config.ErrorProfile) error {
 	if p == nil {
 		return errors.New("profile is required")
 	}
-	for name, v := range map[string]float64{"rate": p.Rate, "mid_stream_rate": p.MidStreamRate} {
-		if v < 0 || v > 100 {
-			return fmt.Errorf("%s must be between 0 and 100", name)
-		}
+	// The ranges are the ones of the YAML (config.ErrorProfile.CheckRanges).
+	if err := p.CheckRanges(); err != nil {
+		return err
 	}
 	for _, t := range p.Types {
 		if !ProfileType(t) {
@@ -68,12 +67,6 @@ func ValidateProfile(p *config.ErrorProfile) error {
 		if !midKinds[t] {
 			return fmt.Errorf("unknown mid_stream type %q", t)
 		}
-	}
-	if p.AfterRatio < 0 || p.AfterRatio > 1 {
-		return errors.New("after_ratio must be between 0 and 1")
-	}
-	if p.AfterChunks < 0 || p.AfterN < 0 {
-		return errors.New("after_chunks and after_n must be >= 0")
 	}
 	return nil
 }

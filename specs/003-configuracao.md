@@ -130,7 +130,7 @@ models:
 profiles:
   latency:
     fast:          { ttft: 0ms, itl: 0ms }
-    realistic-70b: { queue: {dist: lognormal, median: 20ms, p99: 300ms}, ttft: {dist: normal, mean: 450ms, stddev: 120ms}, itl: {dist: normal, mean: 18ms, stddev: 4ms}, reasoning_itl: {mean: 12ms, stddev: 3ms}, load_factor: 2.5 }
+    realistic-70b: { queue: {dist: lognormal, median: 20ms, p99: 300ms}, ttft: {dist: normal, mean: 450ms, stddev: 120ms}, itl: {dist: normal, mean: 18ms, stddev: 4ms}, reasoning_itl: {mean: 12ms, stddev: 3ms}, load_factor: 2.5, concurrency: 64 }
   errors:
     none:  { rate: 0 }
     flaky: { rate: 5, types: [rate_limit, server_error, stream_truncated], mid_stream_rate: 2, outages: [{schedule: "0 */10 * * * *", duration: 30s, type: server_error}] }
@@ -226,6 +226,22 @@ Os campos de `keys[]` são `key`, `label` (padrão `key-<n>`, n a partir de 1), 
 **`generation.mode` e `dataset_path` ([ADR 0068](decisions/0068-lote-de-specs-da-auditoria-do-done.md)).** `generation.mode` (inline ou via perfil) aceita `random` (padrão quando ausente), `echo`, `lorem`, `dataset`, `template` e `json` (spec 007); outro valor torna a configuração inválida (`config: models[x].generation.mode: unknown mode "y"`), no boot, na recarga e em `wwz validate`. `mode: dataset` exige `dataset_path` (arquivo `.jsonl` legível; ver spec 007); sem ele, ou com o arquivo ilegível ou malformado, a configuração é inválida. `dataset_path` com outro modo é aceito e ignorado.
 
 **Perfil de erros: nomes e pesos ([ADR 0059](decisions/0059-lote-da-rodada-5-achados-de-spec.md)).** Cada nome em `types` é um tipo injetável antes do primeiro byte e cada nome em `mid_stream_types` é um tipo do meio do stream (spec 009); nome desconhecido torna a configuração inválida (`config: profiles.errors.flaky.types[1]: unknown error type "x"`; `mid_stream_types[i]` → `unknown mid-stream type`). `weights` é um mapa tipo → peso: toda chave está em `types` (com `types` vazio, na lista padrão de 8 tipos da spec 009) e todo peso é > 0 e finito; tipo de `types` sem peso pesa 1. `models[].generation.reasoning_field` (inline ou via perfil) segue a regra de `drivers[].options.reasoning_field` para cada driver montado que serve o modelo (spec 007): valor fora da lista, ou diferente de `hidden` num driver `openai`/`azure` que serve o modelo, torna a configuração inválida.
+
+**Perfis: enums e faixas validados.** Valor fora das listas e faixas abaixo torna a configuração inválida no boot, na recarga, em `POST /admin/config` e em `wwz validate`, em perfil nomeado (`profiles.<tipo>.<nome>`) ou inline no modelo (`models[<id>].<tipo>`).
+
+| Perfil | Campo | Valores válidos |
+| --- | --- | --- |
+| `latency` | `dist` de cada etapa (`queue`, `ttft`, `prefill_overhead`, `prefill_per_token`, `itl`, `reasoning_itl`, `tool_call_delay`, `tool_args_itl`, `finish_delay`) | `fixed`, `uniform`, `normal`, `lognormal`, `exponential` ou `pareto` (spec 008); outro nome: `latency: unknown dist "x"` |
+| `latency` | campos de uma etapa | Só `dist`, `value`, `min`, `max`, `mean`, `stddev`, `median`, `p99`, `scale`, `shape` e `max_value`; a etapa é lida em modo estrito como o resto do YAML, e campo desconhecido (`stdev`) é erro |
+| `latency` | etapa sem `dist` | O tipo vem dos campos, nesta ordem de precedência: `{mean, stddev}` → `normal`; `{median}` → `lognormal`; `{min}` ou `{max}` → `uniform`; `{mean}` → `exponential`; `{value}` → `fixed`; `{scale}` (com ou sem `shape`) → `pareto`. `stddev`, `p99` ou `shape` sem nenhum desses não definem distribuição: `latency: cannot infer dist from shape; set dist` |
+| `latency` | `model` | `constant` (padrão), `per_token` ou `polynomial` |
+| `latency` | `clock` | `real` (padrão) ou `logical` |
+| `errors` | `rate`, `mid_stream_rate` | 0 a 100 |
+| `errors` | `after_ratio` | 0 a 1 |
+| `errors` | `after_chunks`, `after_n` | Inteiros ≥ 0 |
+| `generation` | `output_tokens.buckets` | Lista de `[tamanho, peso]`: exatamente dois números finitos, tamanho ≥ 1 e peso ≥ 0 |
+
+As regras das etapas de latência valem também no `latency` de um passo de cenário (spec 011), e as faixas de `errors` são as mesmas do perfil enviado a `POST /admin/chaos` (spec 009). `load_factor` só atua com `concurrency` no mesmo perfil (spec 008): perfil declarado com `load_factor` > 1 e sem `concurrency` é válido, mas gera o aviso `config: profiles.latency.<nome>: load_factor 2.5 has no effect without concurrency` (ou `models[<id>].latency`) no boot e em `wwz validate`.
 
 **Atrasos de falha de transporte.** Em qualquer perfil de erros, `timeout_delay` (padrão 30 s) atrasa o `gateway_timeout`, `hang_duration` (padrão 10 s) o `stream_hang` e `slow_headers_delay` (duração Go, padrão 15 s) o `slow_headers`; 0 ou ausente = padrão e valor negativo torna a configuração inválida ([ADR 0058](decisions/0058-lote-do-painel-por-conta-e-achados-de-spec.md)).
 

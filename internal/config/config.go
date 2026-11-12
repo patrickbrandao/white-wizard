@@ -338,6 +338,61 @@ type Dist struct {
 	MaxValue time.Duration `yaml:"max_value"`
 }
 
+// DistKinds are the distributions a latency stage accepts in dist (spec
+// 008); internal/latency draws each of them.
+var DistKinds = []string{"fixed", "uniform", "normal", "lognormal", "exponential", "pareto"}
+
+// checkKind refuses a dist outside DistKinds: an unknown one would be drawn
+// as the fixed value, which is zero. An empty kind is fixed.
+func (d *Dist) checkKind() error {
+	if d == nil || d.Kind == "" || slices.Contains(DistKinds, d.Kind) {
+		return nil
+	}
+	return fmt.Errorf("unknown dist %q (want fixed, uniform, normal, lognormal, exponential or pareto)", d.Kind)
+}
+
+// latencyModels and latencyClocks are the values of latency.model and
+// latency.clock (spec 008); empty means constant and real.
+var (
+	latencyModels = []string{"constant", "per_token", "polynomial"}
+	latencyClocks = []string{"real", "logical"}
+)
+
+// validate checks the enums of a latency profile: model, clock and the dist
+// of every stage (already checked when the stage came from YAML). Another
+// value would mean constant, real or a zero delay in silence.
+func (p *LatencyProfile) validate(path string) error {
+	if p.Model != "" && !slices.Contains(latencyModels, p.Model) {
+		return fmt.Errorf("config: %s.model must be one of %s, got %q", path, strings.Join(latencyModels, ", "), p.Model)
+	}
+	if p.Clock != "" && !slices.Contains(latencyClocks, p.Clock) {
+		return fmt.Errorf("config: %s.clock must be one of %s, got %q", path, strings.Join(latencyClocks, ", "), p.Clock)
+	}
+	for _, st := range []struct {
+		name string
+		d    *Dist
+	}{
+		{"queue", p.Queue},
+		{"ttft", p.TTFT},
+		{"prefill_overhead", p.PrefillOverhead},
+		{"prefill_per_token", p.PrefillPerToken},
+		{"itl", p.ITL},
+		{"reasoning_itl", p.ReasoningITL},
+		{"tool_call_delay", p.ToolCallDelay},
+		{"tool_args_itl", p.ToolArgsITL},
+		{"finish_delay", p.FinishDelay},
+	} {
+		if err := st.d.checkKind(); err != nil {
+			return fmt.Errorf("config: %s.%s: %w", path, st.name, err)
+		}
+	}
+	return nil
+}
+
+// inertLoadFactor reports a load factor that cannot act: the factor grows
+// with active/concurrency, so without concurrency it is always 1 (spec 008).
+func (p *LatencyProfile) inertLoadFactor() bool { return p.LoadFactor > 1 && p.Concurrency <= 0 }
+
 // LatencyProfile models each stage.
 type LatencyProfile struct {
 	Model              string        `yaml:"model"` // constant | per_token | polynomial
@@ -395,6 +450,32 @@ type ErrorProfile struct {
 	// Outages are scheduled unavailability windows (spec 009); they add to
 	// the windows of the other levels (global, model, key).
 	Outages []Outage `yaml:"outages"`
+}
+
+// CheckRanges reports the first field of an error profile outside its range:
+// rate and mid_stream_rate are percentages in [0, 100], after_ratio is a
+// fraction in [0, 1] and after_chunks and after_n are counts >= 0. The same
+// rule serves the YAML (Config.Validate) and the profiles received at
+// runtime (POST /admin/chaos); the error names the field without a path.
+func (p ErrorProfile) CheckRanges() error {
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{{"rate", p.Rate}, {"mid_stream_rate", p.MidStreamRate}} {
+		if !(f.v >= 0 && f.v <= 100) { // also refuses NaN
+			return fmt.Errorf("%s must be between 0 and 100, got %v", f.name, f.v)
+		}
+	}
+	if !(p.AfterRatio >= 0 && p.AfterRatio <= 1) {
+		return fmt.Errorf("after_ratio must be between 0 and 1, got %v", p.AfterRatio)
+	}
+	if p.AfterChunks < 0 {
+		return fmt.Errorf("after_chunks must be >= 0, got %d", p.AfterChunks)
+	}
+	if p.AfterN < 0 {
+		return fmt.Errorf("after_n must be >= 0, got %d", p.AfterN)
+	}
+	return nil
 }
 
 // Burst is a periodic failure window.
@@ -496,6 +577,27 @@ type TokenDist struct {
 	Mean    float64     `yaml:"mean"`
 	StdDev  float64     `yaml:"stddev"`
 	Value   int         `yaml:"value"`
+}
+
+// validate checks the histogram buckets: each is [size, weight], the size a
+// finite number >= 1 and the weight a finite number >= 0. A negative size
+// made every draw panic and a malformed bucket was skipped in silence.
+func (d *TokenDist) validate(path string) error {
+	if d == nil {
+		return nil
+	}
+	for i, b := range d.Buckets {
+		if len(b) != 2 {
+			return fmt.Errorf("config: %s.buckets[%d] must be [size, weight], got %d values", path, i, len(b))
+		}
+		if size := b[0]; !(size >= 1) || math.IsInf(size, 0) {
+			return fmt.Errorf("config: %s.buckets[%d]: size must be a finite number >= 1, got %v", path, i, size)
+		}
+		if w := b[1]; !(w >= 0) || math.IsInf(w, 0) {
+			return fmt.Errorf("config: %s.buckets[%d]: weight must be a finite number >= 0, got %v", path, i, w)
+		}
+	}
+	return nil
 }
 
 // ReasoningTokens controls thinking length.
@@ -638,6 +740,12 @@ func (c *Config) Validate() error {
 			return err
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(c.Profiles.Latency)) {
+		p := c.Profiles.Latency[name]
+		if err := p.validate("profiles.latency." + name); err != nil {
+			return err
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles.Errors)) {
 		if err := validateErrorTypes("profiles.errors."+name, c.Profiles.Errors[name]); err != nil {
 			return err
@@ -774,8 +882,12 @@ func isInline(v any) bool {
 // so an unknown field fails here instead of being dropped in silence.
 func (c *Config) validateInline(m *ModelConfig) error {
 	if isInline(m.Latency) {
-		if _, err := c.LatencyFor(m); err != nil {
+		p, err := c.LatencyFor(m)
+		if err != nil {
 			return fmt.Errorf("config: model %q inline latency: %w", m.ID, err)
+		}
+		if err := p.validate(fmt.Sprintf("models[%s].latency", m.ID)); err != nil {
+			return err
 		}
 	}
 	if isInline(m.Generation) {

@@ -23,7 +23,12 @@ func TestCoverageDistUnmarshal(t *testing.T) {
 		{"median: 1s", "lognormal", false},
 		{"min: 1s\nmax: 2s", "uniform", false},
 		{"mean: 1s", "exponential", false},
-		{"p99: 1s", "fixed", false},
+		{"value: 1s", "fixed", false},
+		{"max_value: 1s", "fixed", false},
+		{"scale: 1s", "pareto", false},
+		{"p99: 1s", "", true}, // no distribution takes a p99 alone: it was a silent zero
+		{"dist: gaussian", "gaussian", true},
+		{"mean: 1s\nstdev: 1s", "", true},
 		{"mean: notaduration", "", true},
 	}
 	for _, c := range cases {

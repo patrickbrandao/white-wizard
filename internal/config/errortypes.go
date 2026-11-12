@@ -52,11 +52,15 @@ func validateWeights(path string, p ErrorProfile) error {
 	return nil
 }
 
-// validateErrorTypes rejects an unknown name in p.Types or p.MidStreamTypes
-// and invalid weights; path names the profile in the error.
+// validateErrorTypes rejects an unknown name in p.Types or p.MidStreamTypes,
+// invalid weights and a rate, ratio or count outside its range; path names
+// the profile in the error.
 func validateErrorTypes(path string, p ErrorProfile) error {
 	if err := validateWeights(path, p); err != nil {
 		return err
+	}
+	if err := p.CheckRanges(); err != nil {
+		return fmt.Errorf("config: %s.%w", path, err)
 	}
 	if p.SlowHeadersDelay < 0 {
 		return fmt.Errorf("config: %s.slow_headers_delay must not be negative", path)

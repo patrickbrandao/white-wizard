@@ -196,7 +196,10 @@ func SampleOutputTokens(r *RNG, d *config.TokenDist, maxTokens int) int {
 					acc += b[1]
 					if x <= acc {
 						// Spread inside the bucket: 50%..100% of its nominal size.
-						base := int(b[0])
+						// config.Validate keeps the size >= 1; the floor is for
+						// a profile built in code and for a size beyond int,
+						// which would make IntN panic.
+						base := max(int(b[0]), 1)
 						n = base/2 + r.IntN(base/2+1)
 						break
 					}

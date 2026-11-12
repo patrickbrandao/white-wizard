@@ -349,6 +349,17 @@ func TestVerifyMutations(t *testing.T) {
 		if detail == "" || !slices.Contains(Reasons, reason) {
 			t.Errorf("%s: empty detail or unknown reason %q", m.name, reason)
 		}
+		// VerifyHead is the checks before the body: it gives the same
+		// refusal as Verify when one of them fails and accepts the head
+		// of a request refused for its body (or for what only the body
+		// tells: the list of betas and the timeout of its type).
+		hreason, hdetail, hok := VerifyHead(r.head, len(r.body))
+		switch {
+		case !hok && (hreason != reason || hdetail != detail):
+			t.Errorf("%s: VerifyHead = %q (%s), Verify = %q (%s)", m.name, hreason, hdetail, reason, detail)
+		case hok && slices.Index(Reasons, reason) < slices.Index(Reasons, ReasonHeaderValue):
+			t.Errorf("%s: VerifyHead accepted a head Verify refuses with %q", m.name, reason)
+		}
 	}
 }
 

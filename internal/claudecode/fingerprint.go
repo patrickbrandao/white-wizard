@@ -3,7 +3,7 @@ package claudecode
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -130,13 +130,21 @@ func FingerprintTexts(messages []Value) []string {
 	return []string{""}
 }
 
-// fingerprints returns the distinct fingerprints of texts, in order.
+// fingerprints returns the distinct fingerprints of texts, in order. The
+// texts come from the body, as many as it has text blocks, so the ones
+// already listed are marked in a bitmap (a fingerprint is 3 hex digits)
+// instead of searched in the list.
 func fingerprints(texts []string, version string) []string {
 	var fps []string
+	var seen [1 << 12 / 64]uint64
 	for _, t := range texts {
-		if fp := Fingerprint(t, version); !slices.Contains(fps, fp) {
-			fps = append(fps, fp)
+		fp := Fingerprint(t, version)
+		n, _ := strconv.ParseUint(fp, 16, 12) // always 3 hex digits
+		if seen[n/64]&(1<<(n%64)) != 0 {
+			continue
 		}
+		seen[n/64] |= 1 << (n % 64)
+		fps = append(fps, fp)
 	}
 	return fps
 }

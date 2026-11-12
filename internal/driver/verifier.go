@@ -7,9 +7,11 @@ import "github.com/patrickbrandao/white-wizard/internal/core"
 // e verificação do cliente", interface (b); spec 020; ADR 0074): the
 // anthropic driver with client_verification: claude-code. The engine asks
 // it first, before the credential, the body and the limits, and a refusal
-// touches nothing in the store. It is found with As, so a wrapper keeps
-// it; a driver without it, or a mount that verifies nothing, costs the
-// hot path one type assertion.
+// touches nothing in the store. A body above server.max_request_body_mb
+// is not handed over to be decoded: the engine asks for the head alone
+// and, when it passes, answers the size as on any mount (ADR 0077, item
+// 4). It is found with As, so a wrapper keeps it; a driver without it, or
+// a mount that verifies nothing, costs the hot path one type assertion.
 type ClientVerifier interface {
 	// VerifiesClient reports whether this mount verifies the client of
 	// the requests of kind.
@@ -19,6 +21,10 @@ type ClientVerifier interface {
 	// received. nil accepts it; a refusal is an ErrForgedRequest
 	// (ForgedRequest).
 	VerifyClient(kind Kind, head RawHead, body []byte) *core.Error
+	// VerifyClientHead is the part of VerifyClient that does not read the
+	// body, of which it gets only the length: the checks of a request
+	// whose body is too large to be accepted.
+	VerifyClientHead(kind Kind, head RawHead, bodyLen int) *core.Error
 }
 
 // ClientVerifierOf is the verifier of d (or of a driver it wraps) when it

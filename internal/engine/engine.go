@@ -534,6 +534,12 @@ func parseChaosOverrides(h driver.MapHeaders) chaosOverrides {
 	}
 }
 
+// bodyTooLarge reports whether body is above server.max_request_body_mb
+// (0: no limit).
+func bodyTooLarge(cfg *config.Config, body []byte) bool {
+	return cfg.Server.MaxRequestBodyMB > 0 && len(body) > cfg.Server.MaxRequestBodyMB*1024*1024
+}
+
 // Handle serves one request. w must implement Streamer for streaming
 // responses; MemWriter does.
 func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
@@ -544,10 +550,18 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 	t0 := time.Now()
 	// The strict client verification comes before everything (spec 020,
 	// ADR 0074, item 7): a forged client is refused before its credential,
-	// body and limits are looked at.
+	// body and limits are looked at. A body above the size limit is not
+	// decoded (ADR 0077, item 4): only the head is verified and, when it
+	// passes, the size check below answers the 413 of the driver.
 	if v, ok := driver.ClientVerifierOf(drv, in.Kind); ok {
 		head, _ := driver.RawHeadOf(in.Headers)
-		if er := v.VerifyClient(in.Kind, head, in.Body); er != nil {
+		var er *core.Error
+		if bodyTooLarge(cfg, in.Body) {
+			er = v.VerifyClientHead(in.Kind, head, len(in.Body))
+		} else {
+			er = v.VerifyClient(in.Kind, head, in.Body)
+		}
+		if er != nil {
 			e.refuseForged(ctx, in, w, er, t0)
 			return
 		}
@@ -637,7 +651,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		return
 	}
 
-	if cfg.Server.MaxRequestBodyMB > 0 && len(in.Body) > cfg.Server.MaxRequestBodyMB*1024*1024 {
+	if bodyTooLarge(cfg, in.Body) {
 		er := &core.Error{Kind: core.ErrRequestTooLarge, Message: "Request entity too large"}
 		drv.WriteError(w, bare, er, nil)
 		e.count(drv, "", string(in.Kind), 413)

@@ -117,6 +117,8 @@ Pedido pelo humano e opt-in por mount, é a única opção de driver que diverge
 
 **Onde vale.** Só em `POST /v1/messages` e `POST /v1/messages/count_tokens` do mount com a opção, como **primeiro passo**: antes da credencial, do corpo e dos limites. `/v1/models`, `/api/hello` e as rotas OAuth e de conta não são verificadas. A recusa não debita cota nem crédito, não conta em limite, concorrência nem abuso e sai sem latência.
 
+**Corpo acima de `server.max_request_body_mb`.** A verificação não decodifica um corpo maior que o limite (4 MiB por padrão): confere só a cabeça (linha, headers, betas) e, se ela passa, a requisição recebe o 413 `request_too_large` do driver, como em qualquer mount, antes de a credencial ser olhada. Com a cabeça errada sai o 403 da cabeça. Dentro do limite o corpo é conferido inteiro, em tempo proporcional ao tamanho dele; a memória é proporcional ao número de valores JSON, com fator alto (medidas na [spec 020](../specs/020-cliente-claude-code.md), "Custo").
+
 **O que confere** (o perfil da spec 020, sobre a cabeça crua, na ordem e grafia em que chegou): a linha `POST <prefixo>/v1/messages?beta=true HTTP/1.1`; os headers do Claude Code, na ordem e com a caixa exatas, sem nenhum a mais; `User-Agent: claude-cli/2.1.308 (external, sdk-cli|cli)`; os valores fixos (`X-Stainless-*`, `anthropic-version`, `x-app`, `Accept-Encoding`); a lista de betas do tipo de requisição, na ordem canônica e coerente com a credencial; o corpo como o `JSON.stringify` o serializa (chaves na ordem de inserção, sem espaços, `<>&` crus); as chaves de topo de um tipo do perfil; `metadata.user_id` e a sessão igual a `X-Claude-Code-Session-Id`; o billing header em `system[0]` com a versão, o entrypoint e o fingerprint da primeira mensagem do usuário; a identidade em `system[1]`. O conteúdo das mensagens, o modelo e os valores de `thinking`/`output_config` não são conferidos além da forma: a validação real do driver vem depois.
 
 **Recusa.** HTTP 403, `content-type: application/json`, `request-id`, `x-should-retry: false` e `x-wwz-client-verification: failed; reason=<reason>`:
@@ -125,7 +127,7 @@ Pedido pelo humano e opt-in por mount, é a única opção de driver que diverge
 {"type":"error","error":{"type":"forged_request_error","message":"Client verification failed: this request does not match Claude Code 2.1.308; the client is forging Claude Code requests (query: expected \"POST <path>?beta=true HTTP/1.1\", got \"POST /claude-code/v1/messages HTTP/1.1\")."},"request_id":"req_…"}
 ```
 
-O tipo `forged_request_error` não existe no real (lá um 403 é `permission_error`): é do wwz, para o roteador sob teste distinguir a recusa. Conta em `wwz_requests_total{status="403"}` e em `wwz_client_verification_failures_total{driver,reason}`, vai ao log (`error=forged_request`, `client_verification_reason`, `client_verification_detail`) e ao `ev:stream` como `error`.
+O tipo `forged_request_error` não existe no real (lá um 403 é `permission_error`): é do wwz, para o roteador sob teste distinguir a recusa. Conta em `wwz_requests_total{status="403"}` e em `wwz_client_verification_failures_total{driver,reason}`, vai ao log (`error=forged_request`, `client_verification_reason`, `client_verification_detail`) e ao `ev:stream` como `error`. O detalhe entre parênteses diz o que divergiu e tem no máximo 1 024 bytes (no log, 200): além disso é cortado.
 
 **Códigos `reason`** (lista fechada, na ordem das checagens; vale a primeira que falha):
 

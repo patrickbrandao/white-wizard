@@ -19,6 +19,10 @@ func (clientVerifier) VerifyClient(Kind, RawHead, []byte) *core.Error {
 	return ForgedRequest("query", "no line", "forged")
 }
 
+func (clientVerifier) VerifyClientHead(Kind, RawHead, int) *core.Error {
+	return ForgedRequest("query", "no line", "forged")
+}
+
 // TestClientVerifierOf: the verifier is found through wrappers, and only
 // for the kinds the mount verifies.
 func TestClientVerifierOf(t *testing.T) {

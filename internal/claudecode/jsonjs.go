@@ -298,6 +298,11 @@ var ErrDuplicateKey = errors.New("duplicate key")
 
 const maxDepth = 512
 
+// keyIndexAfter is the number of members up to which [Parse] looks for a
+// repeated key in the members of the object themselves: the objects of a
+// Claude Code body have a handful of keys and need no set.
+const keyIndexAfter = 16
+
 // Parse decodes strict JSON (RFC 8259) in UTF-8 into an ordered [Value].
 // Unlike JSON.parse it refuses an object that repeats a key
 // ([ErrDuplicateKey]), since such a body cannot be the output of
@@ -375,6 +380,7 @@ func (p *parser) literal(lit string) error {
 func (p *parser) object(depth int) (Value, error) {
 	p.i++ // {
 	ms := []Member{}
+	var seen map[string]struct{} // the keys of ms, once it passes keyIndexAfter
 	p.ws()
 	if p.i < len(p.data) && p.data[p.i] == '}' {
 		p.i++
@@ -390,11 +396,32 @@ func (p *parser) object(depth int) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		for _, m := range ms {
-			if m.Key == key {
-				p.i = at
-				return Value{}, fmt.Errorf("%w %q", ErrDuplicateKey, key)
+		// The body is parsed before the credential is checked, so a
+		// repeated key is searched in the members only while they are
+		// few; past keyIndexAfter it is found in a set.
+		dup := false
+		if seen == nil {
+			for i := range ms {
+				if ms[i].Key == key {
+					dup = true
+					break
+				}
 			}
+			if !dup && len(ms) >= keyIndexAfter {
+				seen = make(map[string]struct{}, 2*len(ms))
+				for i := range ms {
+					seen[ms[i].Key] = struct{}{}
+				}
+			}
+		} else {
+			_, dup = seen[key]
+		}
+		if dup {
+			p.i = at
+			return Value{}, fmt.Errorf("%w %q", ErrDuplicateKey, key)
+		}
+		if seen != nil {
+			seen[key] = struct{}{}
 		}
 		p.ws()
 		if p.i >= len(p.data) || p.data[p.i] != ':' {

@@ -37,10 +37,27 @@ func (d *Driver) VerifiesClient(kind driver.Kind) bool {
 // raw head (the request did not come through the data plane) there is no
 // request line to check: the refusal is the line's.
 func (d *Driver) VerifyClient(_ driver.Kind, head driver.RawHead, body []byte) *core.Error {
-	reason, detail, ok := claudecode.ReasonQuery, "no request line received", false
-	if head.Line != "" {
-		reason, detail, ok = claudecode.Verify(claudeHead(head), body)
+	if head.Line == "" {
+		return forged(claudecode.ReasonQuery, noRequestLine, false)
 	}
+	return forged(claudecode.Verify(claudeHead(head), body))
+}
+
+// VerifyClientHead is claudecode.VerifyHead: the checks that do not read
+// the body, for a request whose body is above the size limit.
+func (d *Driver) VerifyClientHead(_ driver.Kind, head driver.RawHead, bodyLen int) *core.Error {
+	if head.Line == "" {
+		return forged(claudecode.ReasonQuery, noRequestLine, false)
+	}
+	return forged(claudecode.VerifyHead(claudeHead(head), bodyLen))
+}
+
+const noRequestLine = "no request line received"
+
+// forged turns the result of a verification into the 403 of spec 020 (nil
+// when ok). The detail is bounded (claudecode.MaxDetail), and so is the
+// message.
+func forged(reason, detail string, ok bool) *core.Error {
 	if ok {
 		return nil
 	}

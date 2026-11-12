@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -210,6 +212,119 @@ type fakeVerifier struct {
 func (fakeVerifier) VerifiesClient(kind driver.Kind) bool { return kind == driver.KindMessages }
 
 func (f fakeVerifier) VerifyClient(driver.Kind, driver.RawHead, []byte) *core.Error { return f.err }
+
+func (f fakeVerifier) VerifyClientHead(driver.Kind, driver.RawHead, int) *core.Error { return f.err }
+
+// spyVerifier accepts every Messages request and records what the engine
+// asked: "body" or "head:<length of the body>".
+type spyVerifier struct {
+	driver.Driver
+	calls *[]string
+}
+
+func (spyVerifier) VerifiesClient(kind driver.Kind) bool { return kind == driver.KindMessages }
+
+func (s spyVerifier) VerifyClient(driver.Kind, driver.RawHead, []byte) *core.Error {
+	*s.calls = append(*s.calls, "body")
+	return nil
+}
+
+func (s spyVerifier) VerifyClientHead(_ driver.Kind, _ driver.RawHead, bodyLen int) *core.Error {
+	*s.calls = append(*s.calls, "head:"+strconv.Itoa(bodyLen))
+	return nil
+}
+
+// withBody is the capture raw with another body and its Content-Length.
+func withBody(t *testing.T, raw, body []byte) []byte {
+	t.Helper()
+	end := bytes.Index(raw, []byte("\r\n\r\n"))
+	old := "Content-Length: " + headerValue(t, raw, "Content-Length") + "\r\n"
+	head := strings.Replace(string(raw[:end+4]), old, "Content-Length: "+strconv.Itoa(len(body))+"\r\n", 1)
+	return append([]byte(head), body...)
+}
+
+// TestClientVerificationBodyAboveLimit: the strict verification does not
+// decode a body above server.max_request_body_mb (ADR 0077, item 4). The
+// head is still verified first, with the length of the body against
+// Content-Length; when it passes, the request gets the 413 of the driver,
+// the same a mount without verification answers, before the credential
+// is looked at, on /v1/messages and on /v1/messages/count_tokens. A body
+// within the limit is decoded as before.
+func TestClientVerificationBodyAboveLimit(t *testing.T) {
+	var logBuf bytes.Buffer
+	e, drv := strictEngine(t, "claude-code", &logBuf)
+	off, offDrv := strictEngine(t, "off", &logBuf)
+	ctx := context.Background()
+	limit := e.Config().Server.MaxRequestBodyMB * 1024 * 1024
+	if limit != 4*1024*1024 {
+		t.Fatalf("limit of %d bytes", limit)
+	}
+	junk := bytes.Repeat([]byte("{"), limit+1) // not JSON: decoded, it is body_encoding
+	handle := func(e *Engine, in Input) *core.MemWriter {
+		w := core.NewMemWriter()
+		e.Handle(ctx, in, w)
+		return w
+	}
+	const tooLarge = `{"type":"error","error":{"type":"request_too_large","message":"Request entity too large"}`
+	for _, name := range []string{"004-sdk-cli-apikey-turn.raw", "014-sdk-cli-apikey-count-tokens.raw"} {
+		raw := ccFixture(t, name)
+		big := withBody(t, raw, junk)
+		w := handle(e, rawInput(t, drv, big))
+		if w.StatusCode() != 413 || !strings.HasPrefix(string(w.Body()), tooLarge) || w.Headers()["x-wwz-client-verification"] != "" {
+			t.Fatalf("%s above the limit: %d %v %.200s", name, w.StatusCode(), w.Headers(), w.Body())
+		}
+		// The 413 of the mount that verifies nothing, but for the ids.
+		wOff := handle(off, rawInput(t, offDrv, big))
+		if wOff.StatusCode() != 413 || !strings.HasPrefix(string(wOff.Body()), tooLarge) || len(wOff.Body()) != len(w.Body()) {
+			t.Errorf("%s above the limit, off: %d %.200s", name, wOff.StatusCode(), wOff.Body())
+		}
+		// Before the credential: an unknown key changes nothing.
+		key := headerValue(t, raw, "x-api-key")
+		badKey := bytes.Replace(big, []byte("x-api-key: "+key), []byte("x-api-key: "+strings.Repeat("0", len(key))), 1)
+		if w := handle(e, rawInput(t, drv, badKey)); w.StatusCode() != 413 {
+			t.Errorf("%s above the limit with an unknown key: %d %.200s", name, w.StatusCode(), w.Body())
+		}
+		// The head comes first: a forged one is refused whatever the body.
+		forged := bytes.Replace(big, []byte("?beta=true"), nil, 1)
+		if w := handle(e, rawInput(t, drv, forged)); w.StatusCode() != 403 || w.Headers()["x-wwz-client-verification"] != "failed; reason=query" {
+			t.Errorf("%s above the limit without ?beta=true: %d %v", name, w.StatusCode(), w.Headers())
+		}
+		// Content-Length is of the head: it has to be the length received.
+		short := append(slices.Clone(big), '{')
+		if w := handle(e, rawInput(t, drv, short)); w.StatusCode() != 403 || w.Headers()["x-wwz-client-verification"] != "failed; reason=header_value" {
+			t.Errorf("%s above the limit with another Content-Length: %d %v", name, w.StatusCode(), w.Headers())
+		}
+		// At the limit the body is decoded.
+		atLimit := withBody(t, raw, junk[:limit])
+		if w := handle(e, rawInput(t, drv, atLimit)); w.StatusCode() != 403 || w.Headers()["x-wwz-client-verification"] != "failed; reason=body_encoding" {
+			t.Errorf("%s at the limit: %d %v", name, w.StatusCode(), w.Headers())
+		}
+	}
+	if n := e.M.ClientVerificationFailures.Total(); n != 6 {
+		t.Errorf("wwz_client_verification_failures_total = %d, want the 6 refusals", n)
+	}
+	if n := e.M.Requests.Value("anthropic", "", "messages", "413") + e.M.Requests.Value("anthropic", "", "count_tokens", "413"); n != 4 {
+		t.Errorf("wwz_requests_total 413 = %d", n)
+	}
+
+	// What the engine asks of the verifier: the head alone, with the
+	// length, above the limit; the body up to it; everything without a
+	// limit.
+	var calls []string
+	in := rawInput(t, drv, withBody(t, ccFixture(t, "004-sdk-cli-apikey-turn.raw"), junk))
+	in.Driver = spyVerifier{drv, &calls}
+	if w := handle(e, in); w.StatusCode() != 413 {
+		t.Errorf("above the limit: %d", w.StatusCode())
+	}
+	in.Body = in.Body[:limit]
+	handle(e, in)
+	if want := []string{"head:" + strconv.Itoa(limit+1), "body"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %v, want %v", calls, want)
+	}
+	if bodyTooLarge(&config.Config{}, junk) {
+		t.Error("a body is too large without a limit")
+	}
+}
 
 // TestRefuseForgedEdges: a long detail is cut to 200 bytes in the log; an
 // error without Extra still gets the pod header; without a log nothing

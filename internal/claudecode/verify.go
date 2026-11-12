@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Refusal reasons of [Verify], in check order (spec 020, "Verificação
@@ -36,31 +37,82 @@ var Reasons = []string{
 	ReasonBillingHeader, ReasonFingerprint, ReasonIdentity,
 }
 
+// MaxDetail is the size limit, in bytes, of the detail of a refusal: what
+// diverged may quote the request (a header value, the keys of the body),
+// and the detail goes whole into the 403 (spec 020). A longer detail is
+// cut at the last UTF-8 boundary within the limit.
+const MaxDetail = 1024
+
+// capDetail cuts detail to MaxDetail bytes, never inside a UTF-8 sequence.
+func capDetail(detail string) string {
+	if len(detail) <= MaxDetail {
+		return detail
+	}
+	cut := MaxDetail
+	for cut > 0 && !utf8.RuneStart(detail[cut]) {
+		cut--
+	}
+	return detail[:cut]
+}
+
+// checkedHead is what the checks of the head leave for those of the body.
+type checkedHead struct {
+	p          *Profile
+	count      bool // the route is count_tokens
+	kind       CredentialKind
+	version    string
+	ep         Entrypoint
+	betaHeader string
+	betas      []string
+}
+
 // Verify checks that a request to POST …/v1/messages or POST
 // …/v1/messages/count_tokens is exactly what a Claude Code version of the
 // profile sends: head is the raw head (line and headers as received) and
 // body the raw body. It returns ok, or the reason of the first failing
-// check and a detail of what diverged.
+// check and a detail of what diverged, of at most [MaxDetail] bytes.
 //
 // The checks follow the order of spec 020. The beta list is checked in two
 // steps: before the body, it must be the list of some request type for the
 // credential and entrypoint; once the body gives the type, it must be the
 // list of that type (still reason "beta"). count_tokens carries neither
 // metadata nor system, so its checks end at the key order.
+//
+// The body is decoded whole, in time and memory proportional to its size:
+// the caller bounds the size and uses [VerifyHead] for a body it will not
+// accept anyway.
 func Verify(head Head, body []byte) (reason, detail string, ok bool) {
+	h, reason, detail, ok := verifyHead(head, len(body))
+	if ok {
+		reason, detail, ok = verifyBody(h, head, body)
+	}
+	return reason, capDetail(detail), ok
+}
+
+// VerifyHead is the part of [Verify] that does not read the body: the
+// request line, the headers (Content-Length against bodyLen, the length of
+// the body received) and the first step of the beta list. It is the whole
+// verification of a request whose body is above the size limit of the
+// server, which is answered for its size without being decoded.
+func VerifyHead(head Head, bodyLen int) (reason, detail string, ok bool) {
+	_, reason, detail, ok = verifyHead(head, bodyLen)
+	return reason, capDetail(detail), ok
+}
+
+func verifyHead(head Head, bodyLen int) (h checkedHead, reason, detail string, ok bool) {
 	count, d := checkLine(head)
 	if d != "" {
-		return ReasonQuery, d, false
+		return h, ReasonQuery, d, false
 	}
 	for _, hd := range head.Headers {
 		if strings.EqualFold(hd.Name, HeaderTransferEncoding) {
-			return ReasonTransferEncoding, fmt.Sprintf("%s: %s present", hd.Name, hd.Value), false
+			return h, ReasonTransferEncoding, fmt.Sprintf("%s: %s present", hd.Name, hd.Value), false
 		}
 	}
 	kind := CredentialOAuth
 	if _, ok := head.Get(HeaderAuthorization); !ok {
 		if _, ok := head.Get(HeaderAPIKey); !ok {
-			return ReasonHeaderMissing, fmt.Sprintf("missing %q or %q", HeaderAuthorization, HeaderAPIKey), false
+			return h, ReasonHeaderMissing, fmt.Sprintf("missing %q or %q", HeaderAuthorization, HeaderAPIKey), false
 		}
 		kind = CredentialAPIKey
 	}
@@ -77,28 +129,34 @@ func Verify(head Head, body []byte) (reason, detail string, ok bool) {
 	expected := p.HeaderNames(route, kind)
 	for _, name := range expected {
 		if _, ok := head.Get(name); !ok {
-			return ReasonHeaderMissing, fmt.Sprintf("missing %q", name), false
+			return h, ReasonHeaderMissing, fmt.Sprintf("missing %q", name), false
 		}
 	}
 	if d := checkOrder(p.headerNames(route, kind, head.Headers), head.Headers); d != "" {
-		return ReasonHeaderOrder, d, false
+		return h, ReasonHeaderOrder, d, false
 	}
 	if !uaOK {
-		return ReasonUserAgent, fmt.Sprintf("%q is not claude-cli/<version> (external, cli|sdk-cli)", ua), false
+		return h, ReasonUserAgent, fmt.Sprintf("%q is not claude-cli/<version> (external, cli|sdk-cli)", ua), false
 	}
 	if !known {
-		return ReasonUnknownVersion, fmt.Sprintf("no profile for Claude Code %s (profiles: %s)",
+		return h, ReasonUnknownVersion, fmt.Sprintf("no profile for Claude Code %s (profiles: %s)",
 			version, strings.Join(Versions(), ", ")), false
 	}
-	if d := checkValues(p, head, len(body)); d != "" {
-		return ReasonHeaderValue, d, false
+	if d := checkValues(p, head, bodyLen); d != "" {
+		return h, ReasonHeaderValue, d, false
 	}
 	betaHeader, _ := head.Get(HeaderAnthropicBeta)
 	betas := strings.Split(betaHeader, ",")
 	if d := checkBetas(p, head, kind, ep, route, betas); d != "" {
-		return ReasonBeta, d, false
+		return h, ReasonBeta, d, false
 	}
+	return checkedHead{p: p, count: count, kind: kind, version: version, ep: ep, betaHeader: betaHeader, betas: betas}, "", "", true
+}
 
+// verifyBody is the checks of [Verify] from the body on, for a head that
+// passed verifyHead.
+func verifyBody(h checkedHead, head Head, body []byte) (reason, detail string, ok bool) {
+	p, count, kind, version, ep, betaHeader, betas := h.p, h.count, h.kind, h.version, h.ep, h.betaHeader, h.betas
 	v, err := Parse(body)
 	if err != nil {
 		return ReasonBodyEncoding, err.Error(), false

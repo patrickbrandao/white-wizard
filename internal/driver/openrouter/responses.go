@@ -61,12 +61,21 @@ type member struct {
 	val json.RawMessage
 }
 
+// indexAfter is the number of top-level members up to which a repeated key
+// is searched in the members themselves: the bodies of the clients have a
+// handful of them and need no map.
+const indexAfter = 16
+
 // lenientMembers reads the top-level members of body the way the gateway
 // does: a trailing comma is accepted (invalid_json) and a body cut in the
 // middle keeps the members read so far, the cut one as null
 // (invalid_json_truncated). A repeated key keeps its first place and its
 // last value. kind is the JSON type of a body that is valid JSON but not
 // an object ("" otherwise).
+//
+// The body is read before the key is checked, so the cost has to grow with
+// its size: past indexAfter members the repeated key is found in a map
+// instead of by walking the members read so far.
 func lenientMembers(body []byte) (ms []member, kind string) {
 	b := bytes.TrimSpace(body)
 	if json.Valid(b) && (len(b) == 0 || b[0] != '{') {
@@ -75,13 +84,28 @@ func lenientMembers(body []byte) (ms []member, kind string) {
 	if len(b) == 0 || b[0] != '{' {
 		return nil, "" // not conferred: read as an empty object
 	}
+	var idx map[string]int // key -> place in ms, once ms passes indexAfter
 	put := func(k string, v json.RawMessage) {
-		for i := range ms {
-			if ms[i].key == k {
-				ms[i].val = v
+		if idx == nil {
+			for i := range ms {
+				if ms[i].key == k {
+					ms[i].val = v
+					return
+				}
+			}
+			if len(ms) < indexAfter {
+				ms = append(ms, member{k, v})
 				return
 			}
+			idx = make(map[string]int, 2*len(ms))
+			for i := range ms {
+				idx[ms[i].key] = i
+			}
+		} else if i, ok := idx[k]; ok {
+			ms[i].val = v
+			return
 		}
+		idx[k] = len(ms)
 		ms = append(ms, member{k, v})
 	}
 	null := json.RawMessage("null")

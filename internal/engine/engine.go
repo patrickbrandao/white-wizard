@@ -968,6 +968,10 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		tr.Leave()
 		er := &core.Error{Kind: core.ErrOverloaded, Message: "Model queue is full", RetryAfter: time.Second}
 		r.finishErrKind = er.Kind
+		// The refusal comes before any response: the plan made above is
+		// dropped, so Finish debits no cost, quota or output tokens and
+		// gives the whole output reservation back (spec 010).
+		r.resp = nil
 		e.failAndFinish(ctx, r, w, er)
 		return
 	}

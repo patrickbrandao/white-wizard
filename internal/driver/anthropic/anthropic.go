@@ -81,8 +81,11 @@ func (d *Driver) Authenticate(h driver.Headers) driver.Credential {
 func (d *Driver) ParseRequest(kind driver.Kind, body []byte, h driver.Headers) (*core.Request, *core.Error) {
 	switch kind {
 	case driver.KindMessages, driver.KindCountTokens:
+		parse := anth.ParseMessages
 		if kind == driver.KindCountTokens {
-			// count_tokens has no max_tokens; inject a placeholder.
+			// count_tokens has no max_tokens; inject a placeholder, which
+			// thinking.budget_tokens is not compared with.
+			parse = anth.ParseMessagesNoMaxTokens
 			var m map[string]any
 			if json.Unmarshal(body, &m) == nil {
 				if _, ok := m["max_tokens"]; !ok {
@@ -91,7 +94,7 @@ func (d *Driver) ParseRequest(kind driver.Kind, body []byte, h driver.Headers) (
 				}
 			}
 		}
-		req, e := anth.ParseMessages(&d.hooks, body, h, d.Name())
+		req, e := parse(&d.hooks, body, h, d.Name())
 		if e != nil {
 			return nil, e
 		}

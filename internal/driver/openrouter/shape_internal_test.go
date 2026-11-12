@@ -131,8 +131,32 @@ func TestLenientMessages(t *testing.T) {
 	if _, e := d.ParseRequest(driver.KindMessages, []byte(`{"model":`), driver.MapHeaders{}); e == nil {
 		t.Error("malformed JSON: want an error")
 	}
-	if got := string(lenientMessages([]byte(`{"max_tokens":3}`))); got != `{"max_tokens":3}` {
-		t.Errorf("with max_tokens: %q", got)
+	if got, filled := lenientMessages([]byte(`{"max_tokens":3}`)); string(got) != `{"max_tokens":3}` || filled {
+		t.Errorf("with max_tokens: %q %v", got, filled)
+	}
+	// Without max_tokens there is nothing to compare the budget of an
+	// enabled thinking with (the placeholder does not count); the floor of
+	// 1024 stays, and with max_tokens the comparison is the upstream's.
+	thinking := func(extra, budget string) *core.Error {
+		_, e := d.ParseRequest(driver.KindMessages, []byte(`{"model":"m",`+extra+`"thinking":{"type":"enabled","budget_tokens":`+budget+`},"messages":[{"role":"user","content":"hi"}]}`), driver.MapHeaders{})
+		return e
+	}
+	for _, budget := range []string{"1024", "16000"} {
+		if e := thinking("", budget); e != nil {
+			t.Errorf("thinking with budget %s, without max_tokens: %v", budget, e)
+		}
+	}
+	if e := thinking("", "1023"); e == nil || e.Message != "thinking.budget_tokens: Input should be greater than or equal to 1024" {
+		t.Errorf("thinking below the floor, without max_tokens: %v", e)
+	}
+	if e := thinking(`"max_tokens":1024,`, "1024"); e == nil || e.Message != "max_tokens must be greater than thinking.budget_tokens" {
+		t.Errorf("thinking with max_tokens equal to the budget: %v", e)
+	}
+	if e := thinking(`"max_tokens":0,`, "1024"); e == nil || e.Message != "max_tokens must be greater than thinking.budget_tokens" {
+		t.Errorf("thinking with max_tokens 0 from the client: %v", e)
+	}
+	if e := thinking(`"max_tokens":2048,`, "1024"); e != nil {
+		t.Errorf("thinking with max_tokens above the budget: %v", e)
 	}
 }
 

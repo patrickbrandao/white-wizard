@@ -113,7 +113,14 @@ func (d *Driver) ParseRequest(kind driver.Kind, body []byte, h driver.Headers) (
 	case driver.KindResponses:
 		return d.parseResponses(body)
 	case driver.KindMessages:
-		req, err := anth.ParseMessages(&d.anth, lenientMessages(body), h, d.Name())
+		// A body without max_tokens gets a placeholder, which
+		// thinking.budget_tokens is not compared with.
+		parse := anth.ParseMessages
+		lenient, filled := lenientMessages(body)
+		if filled {
+			parse = anth.ParseMessagesNoMaxTokens
+		}
+		req, err := parse(&d.anth, lenient, h, d.Name())
 		if req != nil {
 			req.Raw = body
 		}
@@ -157,18 +164,18 @@ func lenientChat(body []byte) []byte {
 
 // lenientMessages: OpenRouter's Messages route accepts a body without
 // max_tokens (the shared parser requires it); the answer is then bounded
-// by the model only.
-func lenientMessages(body []byte) []byte {
+// by the model only. filled reports that out carries the placeholder.
+func lenientMessages(body []byte) (out []byte, filled bool) {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(body, &m) != nil {
-		return body
+		return body, false
 	}
 	if _, ok := m["max_tokens"]; ok {
-		return body
+		return body, false
 	}
 	m["max_tokens"] = json.RawMessage("0")
-	out, _ := json.Marshal(m) // a map of decoded raw messages always marshals
-	return out
+	out, _ = json.Marshal(m) // a map of decoded raw messages always marshals
+	return out, true
 }
 
 func (d *Driver) WriteResponse(w core.ResponseWriter, req *core.Request, resp *core.Response, rl *core.RateLimitState) error {

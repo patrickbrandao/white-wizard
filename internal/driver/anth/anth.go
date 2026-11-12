@@ -163,6 +163,20 @@ type block struct {
 
 // ParseMessages converts a Messages API body into a core.Request.
 func ParseMessages(h *Hooks, body []byte, hdr driver.Headers, driverName string) (*core.Request, *core.Error) {
+	return parseMessages(h, body, hdr, driverName, false)
+}
+
+// ParseMessagesNoMaxTokens is ParseMessages for a body that came without
+// max_tokens and got a placeholder from the driver, which the parser
+// requires: count_tokens has no max_tokens (the client's own is refused
+// before, as recorded), and OpenRouter's Messages route accepts a body
+// without it. thinking.budget_tokens is not compared with the placeholder;
+// the floor of 1024 stays (not conferred on these routes, spec 006).
+func ParseMessagesNoMaxTokens(h *Hooks, body []byte, hdr driver.Headers, driverName string) (*core.Request, *core.Error) {
+	return parseMessages(h, body, hdr, driverName, true)
+}
+
+func parseMessages(h *Hooks, body []byte, hdr driver.Headers, driverName string, noMaxTokens bool) (*core.Request, *core.Error) {
 	var wr messagesRequest
 	if err := json.Unmarshal(body, &wr); err != nil {
 		return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "Invalid JSON: " + err.Error()}
@@ -192,7 +206,7 @@ func ParseMessages(h *Hooks, body []byte, hdr driver.Headers, driverName string)
 		if wr.Thinking.BudgetTokens < 1024 {
 			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "thinking.budget_tokens: Input should be greater than or equal to 1024"}
 		}
-		if wr.Thinking.BudgetTokens >= *wr.MaxTokens {
+		if !noMaxTokens && wr.Thinking.BudgetTokens >= *wr.MaxTokens {
 			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "max_tokens must be greater than thinking.budget_tokens"}
 		}
 	}

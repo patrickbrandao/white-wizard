@@ -691,7 +691,16 @@ type serde struct {
 	b   []byte
 	i   int
 	err string
+	// depth counts the arrays and objects open at p.i.
+	depth int
 }
+
+// serdeRecursionLimit is serde_json's default recursion limit: the 128th
+// nested array or object is refused where it opens, so 127 levels parse.
+// It also bounds the Go stack (value -> list/object -> value), which the
+// client's body would otherwise grow by a level per byte. Neither the limit
+// nor the text was checked against the real API (spec 006).
+const serdeRecursionLimit = 128
 
 // fail records msg at the peeked byte (or at end of input).
 func (p *serde) fail(msg string) bool {
@@ -722,12 +731,21 @@ func (p *serde) value() bool {
 		return p.fail("EOF while parsing a value")
 	}
 	switch c := p.b[p.i]; {
-	case c == '{':
+	case c == '{' || c == '[':
+		// The limit is checked before the bracket is consumed, so the
+		// error points at it.
+		if p.depth++; p.depth >= serdeRecursionLimit {
+			return p.fail("recursion limit exceeded")
+		}
 		p.i++
-		return p.object()
-	case c == '[':
-		p.i++
-		return p.list()
+		ok := false
+		if c == '{' {
+			ok = p.object()
+		} else {
+			ok = p.list()
+		}
+		p.depth--
+		return ok
 	case c == '"':
 		return p.str()
 	case c == 't':

@@ -1,6 +1,8 @@
 package anthropic
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/patrickbrandao/white-wizard/internal/driver"
@@ -81,5 +83,76 @@ func TestValidatorBranches(t *testing.T) {
 	d := &Driver{}
 	if err := d.ValidateRequest(driver.KindModels, nil, nil, nil); err != nil {
 		t.Fatalf("models: %+v", err)
+	}
+}
+
+// TestSerdeRecursionLimit: the parser refuses the 128th open array or
+// object, as serde_json's default recursion limit does, whatever follows
+// it; 127 levels and any number of siblings pass.
+func TestSerdeRecursionLimit(t *testing.T) {
+	const objOpen = `{"a":`
+	// nest opens n levels, level k (0-based) as an object when object(k)
+	// and as a list otherwise. It returns the opening half, the closing
+	// half and the column of the last opening bracket.
+	nest := func(n int, object func(k int) bool) (open, shut string, col int) {
+		var o strings.Builder
+		closing := make([]byte, n)
+		for k := 0; k < n; k++ {
+			col = o.Len() + 1
+			if object(k) {
+				o.WriteString(objOpen)
+				closing[n-1-k] = '}'
+			} else {
+				o.WriteByte('[')
+				closing[n-1-k] = ']'
+			}
+		}
+		return o.String(), string(closing), col
+	}
+	kinds := map[string]func(int) bool{
+		"lists":   func(int) bool { return false },
+		"objects": func(int) bool { return true },
+		"mixed":   func(k int) bool { return k%2 == 1 },
+	}
+	limit := func(col int) string {
+		return "recursion limit exceeded at line 1 column " + strconv.Itoa(col)
+	}
+	for name, kind := range kinds {
+		// 127 levels, closed, with a scalar inside.
+		open, shut, _ := nest(127, kind)
+		if got := serdeError([]byte(open + "1" + shut)); got != "" {
+			t.Errorf("%s, 127 levels: %q", name, got)
+		}
+		// Siblings do not add up: two 126-level values inside one list.
+		in, out, _ := nest(126, kind)
+		if got := serdeError([]byte("[" + in + "1" + out + "," + in + "1" + out + "]")); got != "" {
+			t.Errorf("%s, 127 levels twice: %q", name, got)
+		}
+		// The 128th bracket is refused where it opens, closed or not.
+		open, shut, col := nest(128, kind)
+		for _, doc := range []string{open, open + "1" + shut} {
+			if got := serdeError([]byte(doc)); got != limit(col) {
+				t.Errorf("%s, 128 levels:\n got  %q\n want %q", name, got, limit(col))
+			}
+		}
+		// Far past the limit the answer is the same: the parser stops at
+		// the 128th level instead of descending a level per byte.
+		deep, _, _ := nest(1_000_000, kind)
+		if got := serdeError([]byte(deep)); got != limit(col) {
+			t.Errorf("%s, 1e6 levels:\n got  %q\n want %q", name, got, limit(col))
+		}
+	}
+	// The exact text of the audit's acceptance criterion.
+	if got := serdeError([]byte(strings.Repeat("[", 128))); got != "recursion limit exceeded at line 1 column 128" {
+		t.Errorf("128 lists: %q", got)
+	}
+	// Line and column follow the offending bracket.
+	if got := serdeError([]byte(strings.Repeat("[\n", 128))); got != "recursion limit exceeded at line 128 column 1" {
+		t.Errorf("128 lists, one per line: %q", got)
+	}
+	// The message reaches the client with the prefix of an invalid body.
+	want := "The request body is not valid JSON: recursion limit exceeded at line 1 column 128"
+	if got := anthropicCheck([]byte(strings.Repeat("[", 4096)), anthropicFields[driver.KindMessages], nil); got != want {
+		t.Errorf("anthropicCheck:\n got  %q\n want %q", got, want)
 	}
 }

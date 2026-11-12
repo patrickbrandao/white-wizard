@@ -230,6 +230,52 @@ func TestValidationAnthropic(t *testing.T) {
 	}
 }
 
+// TestValidationAnthropicDeepBody: a body that only opens arrays, as large as
+// max_request_body_mb allows, is refused at the 128th level (serde_json's
+// recursion limit) with or without a credential, and the server keeps
+// answering.
+func TestValidationAnthropicDeepBody(t *testing.T) {
+	h := start(t, fastCfg, nil)
+	deep := strings.Repeat("[", h.eng.Config().Server.MaxRequestBodyMB<<20)
+	const want = "The request body is not valid JSON: recursion limit exceeded at line 1 column 128"
+	for _, c := range []struct {
+		name    string
+		headers map[string]string
+		body    string
+		status  int
+		typ     string
+		message string
+	}{
+		{"128 levels", anthAuth, deep[:128], 400, "invalid_request_error", want},
+		{"128 levels, closed", anthAuth, deep[:128] + strings.Repeat("]", 128), 400, "invalid_request_error", want},
+		{"largest body", anthAuth, deep, 400, "invalid_request_error", want},
+		// The credential comes before the body (ADR 0053).
+		{"largest body, no key", map[string]string{"anthropic-version": "2023-06-01"}, deep, 401, "authentication_error", "x-api-key header is required"},
+	} {
+		for _, path := range []string{"/v1/messages", "/v1/messages/count_tokens"} {
+			resp := h.do("POST", path, c.headers, c.body)
+			var out struct {
+				Error struct {
+					Type    string `json:"type"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if resp.StatusCode() != c.status || json.Unmarshal(resp.Body(), &out) != nil || out.Error.Type != c.typ || out.Error.Message != c.message {
+				t.Errorf("%s %s: %d %s", c.name, path, resp.StatusCode(), resp.Body())
+			}
+		}
+	}
+	// 127 levels are JSON: the refusal is the validator's next one.
+	resp := h.do("POST", "/v1/messages", anthAuth, deep[:127]+strings.Repeat("]", 127))
+	if resp.StatusCode() != 400 || strings.Contains(string(resp.Body()), "not valid JSON") {
+		t.Errorf("127 levels: %d %s", resp.StatusCode(), resp.Body())
+	}
+	body := `{"model":"wwz-fast","max_tokens":5,` + hiMsgs + `}`
+	if resp := h.do("POST", "/v1/messages", anthAuth, body); resp.StatusCode() != 200 {
+		t.Fatalf("after the deep bodies: %d %s", resp.StatusCode(), resp.Body())
+	}
+}
+
 func TestValidationGateways(t *testing.T) {
 	ro := start(t, fastCfg+"drivers: [{name: openrouter}, {name: opencode}]\n", nil)
 	for _, body := range []string{

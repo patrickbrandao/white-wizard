@@ -3,6 +3,7 @@
 package metrics
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"math"
@@ -344,15 +345,20 @@ func (h *Histogram) write(w io.Writer) {
 	h.mu.RUnlock()
 }
 
-// Write renders the exposition format.
+// Write renders the exposition format. It renders to memory first and
+// writes once after every per-metric lock is released, so a peer that stops
+// reading never holds a metric lock (a pending Lock for a new series would
+// otherwise stall every Add on that metric; audit 484).
 func (r *Registry) Write(w io.Writer) {
 	r.mu.RLock()
 	ms := append([]metric(nil), r.metrics...)
 	r.mu.RUnlock()
+	var buf bytes.Buffer
 	for _, m := range ms {
-		m.write(w)
+		m.write(&buf)
 	}
-	fmt.Fprintf(w, "# HELP wwz_metrics_series_dropped_total Series dropped because max_series was reached\n# TYPE wwz_metrics_series_dropped_total counter\nwwz_metrics_series_dropped_total %d\n", r.dropped.Load())
+	fmt.Fprintf(&buf, "# HELP wwz_metrics_series_dropped_total Series dropped because max_series was reached\n# TYPE wwz_metrics_series_dropped_total counter\nwwz_metrics_series_dropped_total %d\n", r.dropped.Load())
+	_, _ = w.Write(buf.Bytes())
 }
 
 // Quantile estimates a quantile from histogram buckets for one label set

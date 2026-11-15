@@ -38,6 +38,25 @@ const (
 	envValidateOnLoad = "WWZ_VALIDATE_ON_LOAD"
 )
 
+// Control plane HTTP deadlines (spec 013). No admin route streams or waits
+// longer than its store calls (5 s each), so 30 s to write a response only
+// cuts a peer that stopped reading.
+const (
+	adminWriteTimeout = 30 * time.Second
+	adminIdleTimeout  = 2 * time.Minute
+)
+
+// adminHTTPServer is the net/http server of the control plane.
+func adminHTTPServer(h http.Handler, l *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      adminWriteTimeout,
+		IdleTimeout:       adminIdleTimeout,
+		ErrorLog:          slog.NewLogLogger(l.Handler(), slog.LevelWarn),
+	}
+}
+
 // serveFlags are the serve command-line options. Only flags explicitly set
 // override the configuration (flag > env > YAML > default).
 type serveFlags struct {
@@ -475,11 +494,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, read
 		log.Warn("no admin token (WWZ_ADMIN_TOKEN or admin.token): control plane bound to loopback only", "addr", adminLn.Addr().String())
 	}
 
-	hs := &http.Server{
-		Handler:           adm.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+	hs := adminHTTPServer(adm.Handler(), log)
 	errc := make(chan error, len(dataLns)+1)
 	for _, ln := range dataLns {
 		go func(ln net.Listener) { errc <- srv.Serve(ln) }(ln)

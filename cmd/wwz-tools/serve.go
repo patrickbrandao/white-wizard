@@ -29,6 +29,26 @@ var (
 	shutdownTimeout = 5 * time.Second
 )
 
+// HTTP deadlines (spec 017). A call answers after its simulated latency, or
+// after timeout for an injected timeout, so the write deadline is the
+// longest of those plus writeMargin: it never cuts a legitimate call, only a
+// peer that stopped reading.
+const (
+	writeMargin = 30 * time.Second
+	idleTimeout = 2 * time.Minute
+)
+
+// writeTimeout returns the write deadline for cfg.
+func writeTimeout(cfg tools.Config) time.Duration {
+	longest := max(cfg.Timeout, cfg.Latency.Max)
+	for _, tc := range cfg.Tools {
+		if tc.Latency != nil {
+			longest = max(longest, tc.Latency.Max)
+		}
+	}
+	return longest + writeMargin
+}
+
 // runServe starts the HTTP server and blocks until ctx ends (SIGINT or
 // SIGTERM), then shuts down gracefully within shutdownTimeout.
 func runServe(ctx context.Context, args []string, stderr io.Writer) int {
@@ -54,6 +74,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	srv := &http.Server{
 		Handler:           newServer(ex, cfg.Token).handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      writeTimeout(cfg),
+		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	errc := make(chan error, 1)

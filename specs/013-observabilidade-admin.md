@@ -10,6 +10,7 @@ Métricas Prometheus, API admin, logs, tracing e dashboard embutido (seção 10)
 ## Requisitos
 - R13, R14, R23
 - RNF: `/admin/*` exige `Authorization: Bearer $WWZ_ADMIN_TOKEN`; `/metrics`, `/health`, `/health/ready` abertos; sem token configurado, o control plane só escuta em 127.0.0.1 (ADR 0004). Substitui o "sem autenticação por padrão" da tabela abaixo.
+- RNF: o `/metrics` é renderizado inteiro em memória e só então enviado, sem segurar o lock de nenhuma métrica durante a escrita na rede (um leitor lento não atrasa o caminho quente); o texto é o mesmo. O servidor HTTP do control plane tem prazo de escrita de 30 s por resposta (nenhuma rota faz streaming nem espera mais que as chamadas ao store, de 5 s cada) e fecha conexão ociosa após 2 min. O `/metrics` do `wwz-tools` (spec 017) é renderizado do mesmo jeito; no servidor HTTP dele, o prazo de escrita é a maior espera simulada configurada (`timeout` e o `latency.max` global e de cada ferramenta) + 30 s, para nunca cortar uma chamada legítima, com a mesma ociosidade de 2 min (auditoria de 2026-11-12, relatório 484).
 
 ## Interfaces e contratos
 - Contrato do control plane: [`cmd/wwz/openapi.yaml`](../cmd/wwz/openapi.yaml) (OpenAPI 3.1). Além das rotas da tabela da seção 10, descreve as citadas em 009, 012 e 017 (`/admin/chaos/next`, `/admin/entities/{tipo}/{id}` com `block`/`unblock`/`ban`/`unban`/`credits`, `/admin/leak`, `/admin/resilience`, `/admin/conversations/reset`) e, para operação, `GET`/`DELETE /admin/chaos` e `GET /admin/entities?status=`.

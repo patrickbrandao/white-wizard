@@ -248,7 +248,11 @@ sum1="$(cksum "$CR/.env" "$CR/CREDENTIALS.md")"
 out2="$(WWZ_PROD_SOURCE_ONLY=1 WWZ_PROD_ROOT="$CR" bash -c 'source "$1"; _credentials' _ "$DEPLOY" 2>&1)"
 sum2="$(cksum "$CR/.env" "$CR/CREDENTIALS.md")"
 check "credentials idempotente (segunda rodada não reescreve)" test "$sum1" = "$sum2"
-perm() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
+# GNU form first: on BSD/macOS `stat -c` is an illegal option (stderr only, exit 1),
+# while on GNU `stat -f` means file system status and prints the wrong thing.
+perm() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+: >"$TMP/perm644" && chmod 644 "$TMP/perm644"
+check "perm lê o modo do arquivo (644)" test "$(perm "$TMP/perm644")" = 644
 check ".env com chmod 600" test "$(perm "$CR/.env")" = 600
 check "CREDENTIALS.md com chmod 600" test "$(perm "$CR/CREDENTIALS.md")" = 600
 leak=0
@@ -303,7 +307,9 @@ v=""
 # (docker no servidor) trocados por funções de teste.
 SY="$TMP/sync"
 mkdir -p "$SY/run"
-inode() { stat -f %i "$1" 2>/dev/null || stat -c %i "$1"; }
+inode() { stat -c %i "$1" 2>/dev/null || stat -f %i "$1"; }
+: >"$TMP/ino-a" && : >"$TMP/ino-b"
+check "inode distingue dois arquivos do mesmo disco" test -n "$(inode "$TMP/ino-a")" -a "$(inode "$TMP/ino-a")" != "$(inode "$TMP/ino-b")"
 sha() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
 # apply [ACCEPT] [CHECK_RC]: roda _haproxy_apply; reloads contados em $SY/reloads.
 apply() {

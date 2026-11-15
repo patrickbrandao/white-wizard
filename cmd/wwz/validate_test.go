@@ -243,7 +243,7 @@ func TestKeyStatusAndExpiresAtRefusedEverywhere(t *testing.T) {
 	}
 	for field, y := range bad {
 		writeFile(t, p, "server: {seed: 7}\n"+y)
-		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), nil, ""); code != 400 || !strings.Contains(body, "config: "+field) {
+		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, ""); code != 400 || !strings.Contains(body, "config: "+field) {
 			t.Errorf("reload: %d, want %s: %s", code, field, body)
 		}
 	}
@@ -314,7 +314,8 @@ func TestValidateRemovedKeysWithLineAndColumn(t *testing.T) {
 		writeFile(t, p, "server: {seed: 7}\n")
 		in := startServe(t, "-config", p)
 		writeFile(t, p, "server:\n  seed: 7\n  strict: true\n")
-		code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), nil, "")
+		// Without a token every POST declares JSON, even the empty reload.
+		code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), map[string]string{"Content-Type": "application/json"}, "")
 		if code < 400 || !strings.Contains(body, `[3:3] unknown field \"strict\"`) && !strings.Contains(body, `[3:3] unknown field "strict"`) {
 			t.Fatalf("reload: %d %s", code, body)
 		}

@@ -139,6 +139,10 @@ func (a *Admin) call(ctx context.Context, method, path string, in, out any) erro
 	if in != nil {
 		body, _ = json.Marshal(in)
 		ctype = "application/json"
+	} else if method == http.MethodPost {
+		// A wwz without admin token refuses a POST that is not JSON (spec 013),
+		// even without a body.
+		ctype = "application/json"
 	}
 	data, err := a.raw(ctx, method, path, ctype, body)
 	if err != nil {

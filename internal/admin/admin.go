@@ -166,8 +166,53 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
 			return
 		}
+		if s.effectiveToken() == "" && !s.browserSafe(w, r) {
+			return
+		}
 	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// browserSafe guards the token-less mode against pages open in a local
+// browser (spec 013): the loopback peer is not enough, since the browser
+// itself is local. DNS rebinding carries a foreign Host, a cross-site
+// request carries Origin (browsers send it on every POST), and a CORS
+// "simple" request needs a form or text/plain body or none at all; so the
+// Host must be a loopback name, Origin must be absent and every POST but
+// the YAML of /admin/scenarios (checked by its handler) must declare JSON,
+// even an empty one. It answers the refusal and reports false.
+func (s *Server) browserSafe(w http.ResponseWriter, r *http.Request) bool {
+	if !loopbackHost(r.Host) {
+		problem(w, http.StatusForbidden, "forbidden", "without a token the control plane accepts only Host 127.0.0.1, localhost or [::1]")
+		return false
+	}
+	if _, ok := r.Header["Origin"]; ok {
+		problem(w, http.StatusForbidden, "forbidden", "without a token the control plane refuses browser requests (Origin header)")
+		return false
+	}
+	if r.Method == http.MethodPost && r.URL.Path != "/admin/scenarios" {
+		switch mediaType(r) {
+		case "application/json", "application/merge-patch+json":
+		default:
+			problem(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "without a token every POST must be application/json, even with an empty body")
+			return false
+		}
+	}
+	return true
+}
+
+// loopbackHost reports whether a Host header names the loopback:
+// 127.0.0.1, localhost or [::1], with or without a port.
+func loopbackHost(h string) bool {
+	host, _, err := net.SplitHostPort(h)
+	if err != nil {
+		host = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	}
+	switch strings.ToLower(host) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
 }
 
 func (s *Server) authorized(r *http.Request) bool {

@@ -76,7 +76,7 @@ func TestProfileEnumsAndRangesRefusedEverywhere(t *testing.T) {
 	admin := map[string]string{"Content-Type": "application/json"}
 	for _, c := range bad {
 		writeFile(t, p, good+c.yaml)
-		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), nil, ""); code != 400 || !strings.Contains(body, c.want) {
+		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, ""); code != 400 || !strings.Contains(body, c.want) {
 			t.Errorf("%s: reload: %d, want %s: %s", c.name, code, c.want, body)
 		}
 		if code, _, body := do(t, "POST", url(in.a.Admin, "/admin/config"), admin, c.patch); code != 400 || !strings.Contains(body, c.want) {

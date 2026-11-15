@@ -112,7 +112,9 @@ func TestAdminEntities(t *testing.T) {
 		if f.last.body != c.body {
 			t.Errorf("%s body = %q, want %q", c.name, f.last.body, c.body)
 		}
-		if c.body != "" && f.last.ctype != "application/json" {
+		// Every POST is JSON, even without a body: a wwz without admin token
+		// refuses any other POST (spec 013).
+		if f.last.ctype != "application/json" {
 			t.Errorf("%s content-type = %q", c.name, f.last.ctype)
 		}
 	}

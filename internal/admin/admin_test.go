@@ -193,6 +193,7 @@ func TestNoTokenAllowsOnlyLoopback(t *testing.T) {
 	}
 	for addr, code := range map[string]int{"127.0.0.1:5000": 200, "[::1]:5000": 200, "10.0.0.8:5000": 401, "garbage": 401} {
 		req := httptest.NewRequest("GET", "/admin/config", nil)
+		req.Host = "127.0.0.1:9000" // a loopback Host, as browserSafe requires
 		req.RemoteAddr = addr
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, req)

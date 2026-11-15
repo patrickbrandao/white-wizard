@@ -11,7 +11,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -149,6 +151,9 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	for _, o := range opts {
 		o(s)
 	}
+	if err := createPrivate(path); err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
 	// sql.Open only fails for an unregistered driver; errors surface on the
 	// first use (migrate).
 	w, _ := sql.Open(DriverName, dsn(path, false))
@@ -168,6 +173,26 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	s.Events = &Events{s}
 	s.Settings = &Settings{s}
 	return s, nil
+}
+
+// createPrivate creates the database file 0600 (it holds password hashes
+// and the session key) before SQLite would create it 0644 &^ umask, and
+// sets 0600 on an existing one and on the -wal and -shm left by a previous
+// run (SQLite keeps the mode of an existing file; absent is fine). SQLite
+// gives the -wal and -shm it creates the mode of the database file
+// (os_unix.c findCreateFileMode and unixOpenSharedMemory).
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600) //nolint:gosec // G304: WWZ_PANEL_DB
+	if err != nil {
+		return err
+	}
+	err = errors.Join(f.Chmod(0o600), f.Close())
+	for _, s := range []string{"-wal", "-shm"} {
+		if e := os.Chmod(path+s, 0o600); e != nil && !errors.Is(e, fs.ErrNotExist) {
+			err = errors.Join(err, e)
+		}
+	}
+	return err
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {

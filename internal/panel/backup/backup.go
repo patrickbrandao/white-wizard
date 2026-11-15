@@ -53,6 +53,14 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time, keep i
 	final := filepath.Join(dir, name)
 	tmp := filepath.Join(dir, "."+name+".tmp")
 	_ = os.Remove(tmp) // VACUUM INTO refuses a non-empty existing file
+	// The snapshot holds password hashes and the session key: VACUUM INTO an
+	// empty file created 0600 keeps that mode (SQLite would create it 0644
+	// &^ umask), and the rename carries it to the final name.
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the backup dir of the operator
+	if err != nil {
+		return "", fmt.Errorf("backup: %w", err)
+	}
+	_ = f.Close()
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("backup: VACUUM INTO: %w", err)

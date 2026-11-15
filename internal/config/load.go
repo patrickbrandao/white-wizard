@@ -112,6 +112,9 @@ func Parse(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("config: %s", yaml.FormatError(err, false, false))
 		}
 		c.raw = raw
+		if err := inlinePositions(data, c); err != nil {
+			return nil, err
+		}
 	}
 	ApplyEnv(c)
 	ApplyDefaults(c)
@@ -535,6 +538,58 @@ func resolveCached[T any](cache *inlineProfiles, kind inlineKind, v any, named m
 		cache.m.Store(key, p)
 	}
 	return p, err
+}
+
+// inlinePositions reports an inline profile of a model that fails to
+// decode with the line and column of the file: validateInline decodes the
+// re-marshaled fragment, whose positions start at [1:1].
+func inlinePositions(data []byte, c *Config) error {
+	var f *ast.File
+	for i := range c.Models {
+		m := &c.Models[i]
+		if err := inlineAt[LatencyProfile](data, &f, i, m.ID, "latency", m.Latency); err != nil {
+			return err
+		}
+		if err := inlineAt[ErrorProfile](data, &f, i, m.ID, "errors", m.Errors); err != nil {
+			return err
+		}
+		if err := inlineAt[GenerationProfile](data, &f, i, m.ID, "generation", m.Generation); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inlineAt decodes models[i].<field> again from the file node, only when its
+// fragment fails, so anything the node decode cannot follow (an alias, say)
+// keeps the fragment error of validateInline. f caches the parsed file.
+func inlineAt[T any](data []byte, f **ast.File, i int, id, field string, v any) error {
+	if !isInline(v) {
+		return nil
+	}
+	if _, err := resolveProfile[T](v, nil); err == nil {
+		return nil
+	}
+	if *f == nil {
+		parsed, _ := parser.ParseBytes(data, 0) // the strict decode already parsed data
+		if parsed == nil {
+			return nil
+		}
+		*f = parsed
+	}
+	path, err := yaml.PathString(fmt.Sprintf("$.models[%d].%s", i, field))
+	if err != nil {
+		return nil //nolint:nilerr // no path: validateInline reports the fragment error
+	}
+	n, err := path.FilterFile(*f)
+	if _, ok := n.(*ast.MappingNode); err != nil || !ok {
+		return nil
+	}
+	var p T
+	if err := yaml.NodeToValue(n, &p, yaml.Strict()); err != nil {
+		return fmt.Errorf("config: model %q inline %s: %s", id, field, yaml.FormatError(err, false, false))
+	}
+	return nil
 }
 
 func resolveProfile[T any](v any, named map[string]T) (T, error) {

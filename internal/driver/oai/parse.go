@@ -170,12 +170,13 @@ func ParseChat(body []byte, h driver.Headers, driverName string) (*core.Request,
 		}
 		req.Messages = append(req.Messages, msg)
 	}
-	for _, t := range wr.Tools {
+	for i, t := range wr.Tools {
 		if t.Type != "" && t.Type != "function" {
-			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: fmt.Sprintf("Invalid value: '%s'. Supported values are: 'function'.", t.Type), Param: "tools[0].type"}
+			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: fmt.Sprintf("Invalid value: '%s'. Supported values are: 'function'.", t.Type), Param: fmt.Sprintf("tools[%d].type", i)}
 		}
 		if t.Function.Name == "" {
-			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "Missing required parameter: 'tools[0].function.name'.", Param: "tools[0].function.name"}
+			p := fmt.Sprintf("tools[%d].function.name", i)
+			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "Missing required parameter: '" + p + "'.", Param: p}
 		}
 		req.Tools = append(req.Tools, core.ToolDef{Name: t.Function.Name, Description: t.Function.Description, Parameters: t.Function.Parameters})
 	}

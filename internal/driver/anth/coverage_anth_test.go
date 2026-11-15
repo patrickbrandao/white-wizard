@@ -43,7 +43,9 @@ func TestParseMessagesErrors(t *testing.T) {
 	parseErr(t, &h, `{"model":"m","max_tokens":5,"messages":[7]}`, "messages.0: invalid message")
 	parseErr(t, &h, `{"model":"m","max_tokens":5,"messages":[{"role":"system","content":"x"}]}`, "Input should be 'user' or 'assistant'")
 	parseErr(t, &h, `{"model":"m","max_tokens":5,"messages":[{"role":"user","content":7}]}`, "valid string or list")
-	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,"tools":[{"description":"x"}]}`, "tools.0.name")
+	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,"tools":[{"description":"x"}]}`, "tools.0.custom.name: Field required")
+	// The index is the tool's (audit of 2026-11-15, report 502).
+	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,"tools":[{"name":"f","input_schema":{}},{"type":"custom","description":"x"}]}`, "tools.1.custom.name: Field required")
 	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,`+tool+`,"tool_choice":{"type":"tool","name":"g"}}`, "Tool 'g' not found")
 	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,`+tool+`,"tool_choice":{"type":"weird"}}`, "tool_choice: Input tag 'weird'")
 	parseErr(t, &h, `{"model":"m","max_tokens":5,`+msg+`,"tool_choice":{"type":"any"}}`, "may only be specified while providing tools")

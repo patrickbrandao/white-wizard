@@ -1,6 +1,9 @@
 package oai_test
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,6 +32,9 @@ func TestParseChatErrors(t *testing.T) {
 		{"bad role", `{"model":"m","messages":[{"role":"robot","content":"x"}]}`, "messages[0].role", "'robot'"},
 		{"bad tool type", `{"model":"m","messages":[{"role":"user","content":"x"}],"tools":[{"type":"web","function":{"name":"f"}}]}`, "tools[0].type", "'web'"},
 		{"tool without name", `{"model":"m","messages":[{"role":"user","content":"x"}],"tools":[{"type":"function","function":{}}]}`, "tools[0].function.name", "Missing required parameter"},
+		// The index is the tool's (audit of 2026-11-15, report 502).
+		{"second tool type", `{"model":"m","messages":[{"role":"user","content":"x"}],"tools":[{"type":"function","function":{"name":"f"}},{"type":"web","function":{"name":"g"}}]}`, "tools[1].type", "'web'"},
+		{"second tool without name", `{"model":"m","messages":[{"role":"user","content":"x"}],"tools":[{"type":"function","function":{"name":"f"}},{"type":"function","function":{}}]}`, "tools[1].function.name", "Missing required parameter: 'tools[1].function.name'."},
 		{"named choice unknown", `{"model":"m","messages":[{"role":"user","content":"x"}],"tools":[{"function":{"name":"f"}}],"tool_choice":{"type":"function","function":{"name":"g"}}}`, "tool_choice", "no tool named 'g'"},
 	}
 	for _, c := range cases {
@@ -198,5 +204,53 @@ func TestParseCompletions(t *testing.T) {
 	}
 	if req.Driver != "opencode" || req.MaxTokens != 3 || !req.Stream || !req.IncludeUsage || req.Metadata["echo"] != "true" {
 		t.Fatalf("completions fields: %+v", req)
+	}
+}
+
+// TestParseChatToolIndexFromFixture (audit of 2026-11-15, report 502): the
+// real names the tool at fault by its index (fixture
+// validation/chat_strict_tool_second: tools[1].function.parameters), so a
+// wrong type or a missing name in the second tool of the same request
+// points at tools[1] too.
+func TestParseChatToolIndexFromFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "real", "openai", "validation", "chat_strict_tool_second.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Request struct {
+			Body string `json:"body"`
+		} `json:"request"`
+		Response struct {
+			Body string `json:"body"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fx.Response.Body, `"param": "tools[1].function.parameters"`) {
+		t.Fatalf("fixture no longer points at tools[1]: %s", fx.Response.Body)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(fx.Request.Body), &body); err != nil {
+		t.Fatal(err)
+	}
+	second := body["tools"].([]any)[1].(map[string]any)
+	for _, c := range []struct {
+		name, param string
+		mutate      func()
+	}{
+		{"type", "tools[1].type", func() { second["type"] = "web" }},
+		{"name", "tools[1].function.name", func() {
+			second["type"] = "function"
+			delete(second["function"].(map[string]any), "name")
+		}},
+	} {
+		c.mutate()
+		b, _ := json.Marshal(body)
+		_, e := oai.ParseChat(b, driver.MapHeaders{}, "openai")
+		if e == nil || e.Param != c.param {
+			t.Errorf("%s: %+v, want param %s", c.name, e, c.param)
+		}
 	}
 }

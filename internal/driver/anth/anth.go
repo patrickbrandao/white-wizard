@@ -273,9 +273,15 @@ func parseMessages(h *Hooks, body []byte, hdr driver.Headers, driverName string,
 		}
 		req.Messages = append(req.Messages, msg)
 	}
-	for _, t := range wr.Tools {
+	for i, t := range wr.Tools {
 		if t.Name == "" {
-			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: "tools.0.name: Field required"}
+			// The tool union is tagged by type, custom when absent, as in
+			// "tools.0.custom.foo" (fixture validation/a_tool_unknown).
+			tag := t.Type
+			if tag == "" {
+				tag = "custom"
+			}
+			return nil, &core.Error{Kind: core.ErrInvalidRequest, Message: fmt.Sprintf("tools.%d.%s.name: Field required", i, tag)}
 		}
 		req.Tools = append(req.Tools, core.ToolDef{Name: t.Name, Description: t.Description, Parameters: t.InputSchema})
 	}

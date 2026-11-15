@@ -54,7 +54,11 @@ if otpm > 0 then
   -- and the refill pays the debt; check denies while it is below 1.
   bk.t = bk.t - out
   redis.call('HSET', KEYS[2], 'otpm:t', f6(bk.t), 'otpm:ts', bk.ts, 'otpm:cap', fg(bk.cap), 'otpm:rate', fg(bk.rate))
-  if redis.call('PTTL', KEYS[2]) < 120000 then redis.call('PEXPIRE', KEYS[2], 120000) end
+  -- Keep tb until the otpm bucket is full again, so the TTL never forgives a
+  -- debt the memory store still charges; capped at the 30 days an idle
+  -- entity lives (memory.go pruneIdle) and never shortened.
+  local ttl = minn(ENT_TTL, maxn(120000, math.ceil(reset_ms(bk)) + 1000))
+  if redis.call('PTTL', KEYS[2]) < ttl then redis.call('PEXPIRE', KEYS[2], ttl) end
 end
 if n(ARGV[16]) == 1 then
   madd('free', ds, 1)

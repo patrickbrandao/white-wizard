@@ -23,6 +23,7 @@ func rateLimitCases() []testCase {
 		{"ITPM", testITPM},
 		{"OTPM", testOTPM},
 		{"OTPMDebt", testOTPMDebt},
+		{"OTPMLargeDebt", testOTPMLargeDebt},
 		{"OTPMDebtPeek", testOTPMDebtPeek},
 		{"OTPMSequence", testOTPMSequence},
 		{"RPMDenialReportsTokens", testRPMDenialReportsTokens},
@@ -272,6 +273,26 @@ func testOTPMDebt(t T, s limits.Store) {
 	if d.State.OutputTokensRem != 16 {
 		t.Fatalf("otpm remaining after 31 s = %d, want 16", d.State.OutputTokensRem)
 	}
+}
+
+// testOTPMLargeDebt (report 491): a debt that takes longer than the 120 s
+// of the other buckets to pay is still charged until the balance is back to
+// 1, the same in every store (the Valkey TTL of tb covers it; the wall-clock
+// PTTL is checked in TestValkeyOTPMDebtTTL).
+func testOTPMLargeDebt(t T, s limits.Store) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{OTPM: 1000})
+	mustAllow(t, checkAt(t, s, now, 0, ks), "full bucket")
+	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, ActualOutput: 10000, Status: 200})
+	// Balance -9000 at 1000/60 tokens per second: back to 1 in 540.06 s.
+	d := checkAt(t, s, now, 0, ks)
+	mustDeny(t, d, keyEnt, "otpm", "large debt")
+	if d.RetryAfter < 540*time.Second || d.RetryAfter > 541*time.Second {
+		t.Fatalf("otpm large debt retry = %v, want 540-541 s", d.RetryAfter)
+	}
+	mustDeny(t, checkAt(t, s, now.Add(200*time.Second), 0, ks), keyEnt, "otpm", "debt still due after 200 s")
+	mustDeny(t, checkAt(t, s, now.Add(540*time.Second), 0, ks), keyEnt, "otpm", "balance still below 1 at 540 s")
+	mustAllow(t, checkAt(t, s, now.Add(541*time.Second), 0, ks), "debt paid at 541 s")
 }
 
 // testOTPMDebtPeek: a 429 by rpm reports the otpm unit in debt as 0.

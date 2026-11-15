@@ -135,7 +135,7 @@ profiles:
     realistic-70b: { queue: {dist: lognormal, median: 20ms, p99: 300ms}, ttft: {dist: normal, mean: 450ms, stddev: 120ms}, itl: {dist: normal, mean: 18ms, stddev: 4ms}, reasoning_itl: {mean: 12ms, stddev: 3ms}, load_factor: 2.5, concurrency: 64 }
   errors:
     none:  { rate: 0 }
-    flaky: { rate: 5, types: [rate_limit, server_error, stream_truncated], mid_stream_rate: 2, outages: [{schedule: "0 */10 * * * *", duration: 30s, type: server_error}] }
+    flaky: { rate: 5, types: [rate_limit, server_error], mid_stream_rate: 2, mid_stream_types: [stream_truncated], outages: [{schedule: "0 */10 * * * *", duration: 30s, type: server_error}] }
   generation:
     default: { mode: random, output_tokens: {dist: histogram, buckets: [[50, 0.4], [200, 0.4], [800, 0.2]]}, reasoning_tokens: {min: 30, max: 200, probability: 100}, tool_calls: { probability: 35, extra_call_probability: 45, optional_param_probability: 50 } }
 

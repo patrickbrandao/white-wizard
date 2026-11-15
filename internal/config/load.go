@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 )
 
 // UnmarshalYAML lets a Dist be written either as a bare duration ("300ms",

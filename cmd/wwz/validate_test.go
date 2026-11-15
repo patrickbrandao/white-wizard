@@ -169,14 +169,6 @@ func TestValidateSpec003Example(t *testing.T) {
 		return runWWZ(t, "validate", "-config", tmpYAML(t, dir, "example.yaml", yaml))
 	}
 	code, out, errs := run(example)
-	if code != exitOK && strings.Contains(errs, `unknown error type "stream_truncated"`) {
-		// The rest of the example must still pass.
-		fixed := strings.Replace(example, "rate_limit, server_error, stream_truncated]", "rate_limit, server_error, overloaded]", 1)
-		if c, o, e := run(fixed); c != exitOK || !strings.Contains(o, "ok    config") {
-			t.Fatalf("example with types fixed: code %d\nstdout: %s\nstderr: %s", c, o, e)
-		}
-		t.Skip("defeito → tarefa nova (guardião das specs): o YAML de exemplo da spec 003 lista stream_truncated em profiles.errors.flaky.types, que é tipo do meio do stream (mid_stream_types); `wwz validate` recusa com razão (ADR 0059) e o critério \"o exemplo passa em wwz validate\" falha")
-	}
 	if code != exitOK || !strings.Contains(out, "ok    config") || errs != "" {
 		t.Fatalf("code %d\nstdout: %s\nstderr: %s", code, out, errs)
 	}

@@ -60,6 +60,8 @@ func TestRemovedKeysReportUserFilePosition(t *testing.T) {
 		{"model", "models:\n  - id: a\n    cache_hit_probability: 5\n", "cache_hit_probability", "3:5"},
 		{"model prompt_cache", "models:\n  - id: a\n    prompt_cache: {ttl: 5m}\n", "ttl", "3:20"},
 		{"inline latency", "models:\n  - id: a\n    latency:\n      ttft: 1ms\n      cache_hit_probability: 50\n", "cache_hit_probability", "5:7"},
+		{"inline errors flow", "models:\n  - id: a\n    errors: {rate: 1, bogus: 2}\n", "bogus", "3:23"},
+		{"inline generation", "models:\n  - id: b\n  - id: a\n    generation:\n      output_tokens: {mean: 10}\n      bogus: 2\n", "bogus", "6:7"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,9 +74,6 @@ func TestRemovedKeysReportUserFilePosition(t *testing.T) {
 				t.Fatalf("no [line:column] unknown field %q: %v", c.field, err)
 			}
 			if got := m[1] + ":" + m[2]; got != c.at {
-				if c.name == "inline latency" && got == "1:1" {
-					t.Skip("defeito → tarefa nova: unknown field em latency/errors/generation inline de modelo cita [1:1] do fragmento reanalisado, não a linha e a coluna do arquivo do usuário (spec 003, critério de linha e coluna)")
-				}
 				t.Fatalf("position %s, want %s: %v", got, c.at, err)
 			}
 		})

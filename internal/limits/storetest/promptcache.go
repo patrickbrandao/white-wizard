@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/patrickbrandao/white-wizard/internal/limits"
@@ -19,6 +20,7 @@ func promptCacheCases() []testCase {
 		{"AccountsIsolated", testPCAccountsIsolated},
 		{"ResetClears", testPCResetClears},
 		{"ZeroTTL", testPCZeroTTL},
+		{"CapOrder", testPCCapOrder},
 	}
 }
 
@@ -151,4 +153,44 @@ func testPCZeroTTL(t T, s limits.Store) {
 	pcLookup(t, pc, accountEnt, now, -1, pcH1)
 	pcCommit(t, pc, accountEnt, now, 1, pcE(pcH1, time.Minute, 0))
 	pcLookup(t, pc, accountEnt, now, 0, pcH1)
+}
+
+// testPCCapOrder (report 487): above the cap the commit drops exactly the
+// excess with the smallest expiry, ties by hash, after pruning up to 64
+// expired entries; a renewal moves the entry out of the way.
+func testPCCapOrder(t T, s limits.Store) {
+	pc := promptCacher(t, s)
+	t0 := baseTime()
+	const n = limits.PromptCacheMaxEntries
+	hash := func(i int) string { return fmt.Sprintf("%032x", i) }
+	es := make([]limits.PromptCacheEntry, n)
+	for i := range es {
+		ttl := time.Hour
+		if i >= n-100 {
+			ttl = time.Minute // the last 100 expire first
+		}
+		es[i] = pcE(hash(i), ttl, 0)
+	}
+	pcCommit(t, pc, accountEnt, t0, n, es...)
+	// 102 new: 64 expired are pruned, the excess of 38 takes the other 36
+	// expired, then h0 and h1 (ties at t0+1h, by hash).
+	at := t0.Add(2 * time.Minute)
+	more := make([]limits.PromptCacheEntry, 0, 102)
+	for i := 0; i < 102; i++ {
+		more = append(more, pcE(hash(n+i), 2*time.Hour, 0))
+	}
+	pcCommit(t, pc, accountEnt, at, len(more), more...)
+	pcLookup(t, pc, accountEnt, at, -1, hash(0))
+	pcLookup(t, pc, accountEnt, at, -1, hash(1))
+	pcLookup(t, pc, accountEnt, at, 0, hash(2))
+	pcLookup(t, pc, accountEnt, at, 0, hash(n+101))
+	// Full and nothing expired: the renewed h2 outlives the ties, so three
+	// new prefixes drop h3, h4 and h5.
+	at = at.Add(time.Second)
+	pcCommit(t, pc, accountEnt, at, 3, pcE(hash(2), time.Hour, 0),
+		pcE(hash(n+200), 2*time.Hour, 0), pcE(hash(n+201), 2*time.Hour, 0), pcE(hash(n+202), 2*time.Hour, 0))
+	for i, want := range []int{0, -1, -1, -1, 0} {
+		pcLookup(t, pc, accountEnt, at, want, hash(2+i))
+	}
+	pcLookup(t, pc, accountEnt, at, 0, hash(n+202))
 }

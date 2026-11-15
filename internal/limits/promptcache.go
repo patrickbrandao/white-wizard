@@ -1,9 +1,9 @@
 package limits
 
 import (
+	"container/heap"
 	"context"
 	"hash/maphash"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -55,24 +55,77 @@ var (
 
 // pcEntry is one prefix in the memory registry.
 type pcEntry struct {
+	hash               string
 	exp, ttl, deadline int64 // ms since the epoch; deadline 0 = no cap
+	idx                int   // position in pcAccount.byExp
 }
 
-// pcCommitEntries applies README 3.14 to one account map and returns the
+// pcAccount is the registry of one account: the map answers the lookups and
+// a heap indexed by expiry (ties by hash, like ZPOPMIN in Valkey) gives the
+// entries to prune, so a commit costs O(k log n) (report 487).
+type pcAccount struct {
+	byHash map[string]*pcEntry
+	byExp  pcHeap
+}
+
+func newPCAccount() *pcAccount { return &pcAccount{byHash: map[string]*pcEntry{}} }
+
+// pcHeap implements heap.Interface over the entries of one account.
+type pcHeap []*pcEntry
+
+func (h pcHeap) Len() int { return len(h) }
+
+func (h pcHeap) Less(i, j int) bool {
+	if h[i].exp != h[j].exp {
+		return h[i].exp < h[j].exp
+	}
+	return h[i].hash < h[j].hash
+}
+
+func (h pcHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].idx, h[j].idx = i, j
+}
+
+func (h *pcHeap) Push(x any) {
+	e := x.(*pcEntry)
+	e.idx = len(*h)
+	*h = append(*h, e)
+}
+
+func (h *pcHeap) Pop() any {
+	old := *h
+	n := len(old) - 1
+	e := old[n]
+	old[n] = nil
+	*h = old[:n]
+	return e
+}
+
+// popMin removes the entry closest to expiring.
+func (a *pcAccount) popMin() *pcEntry {
+	e := heap.Pop(&a.byExp).(*pcEntry)
+	delete(a.byHash, e.hash)
+	return e
+}
+
+// commit applies README 3.14 with maxEntries as the cap and returns the
 // created count. now and the entries are in ms.
-func pcCommitEntries(m map[string]pcEntry, now int64, entries []PromptCacheEntry) int {
+func (a *pcAccount) commit(now int64, entries []PromptCacheEntry, maxEntries int) int {
 	created := 0
 	for _, en := range entries {
 		ttl, life := en.TTL.Milliseconds(), en.MaxLife.Milliseconds()
-		old, ok := m[en.Hash]
-		var e pcEntry
-		if ok && old.exp > now {
-			e.ttl = max(old.ttl, ttl)
-			e.deadline = old.deadline
-			e.exp = max(old.exp, now+e.ttl)
+		e, ok := a.byHash[en.Hash]
+		if ok && e.exp > now {
+			e.ttl = max(e.ttl, ttl)
+			e.exp = max(e.exp, now+e.ttl)
 		} else {
 			created++
-			e.ttl = ttl
+			if !ok {
+				e = &pcEntry{hash: en.Hash, idx: -1}
+				a.byHash[en.Hash] = e
+			}
+			e.ttl, e.deadline = ttl, 0
 			if life > 0 {
 				e.deadline = now + life
 			}
@@ -81,37 +134,18 @@ func pcCommitEntries(m map[string]pcEntry, now int64, entries []PromptCacheEntry
 		if e.deadline > 0 && e.exp > e.deadline {
 			e.exp = e.deadline
 		}
-		m[en.Hash] = e
+		if e.idx < 0 {
+			heap.Push(&a.byExp, e)
+		} else {
+			heap.Fix(&a.byExp, e.idx)
+		}
 	}
 	// Prune up to pcPrune expired entries, then the excess by expiry.
-	pruned := 0
-	for h, e := range m {
-		if pruned == pcPrune {
-			break
-		}
-		if e.exp <= now {
-			delete(m, h)
-			pruned++
-		}
+	for pruned := 0; pruned < pcPrune && len(a.byExp) > 0 && a.byExp[0].exp <= now; pruned++ {
+		a.popMin()
 	}
-	if over := len(m) - PromptCacheMaxEntries; over > 0 {
-		type he struct {
-			h   string
-			exp int64
-		}
-		all := make([]he, 0, len(m))
-		for h, e := range m {
-			all = append(all, he{h, e.exp})
-		}
-		sort.Slice(all, func(i, j int) bool {
-			if all[i].exp != all[j].exp {
-				return all[i].exp < all[j].exp
-			}
-			return all[i].h < all[j].h
-		})
-		for _, x := range all[:over] {
-			delete(m, x.h)
-		}
+	for len(a.byExp) > maxEntries {
+		a.popMin()
 	}
 	return created
 }
@@ -124,7 +158,7 @@ type pcShards struct {
 
 type pcShard struct {
 	mu   sync.Mutex
-	accs map[Entity]map[string]pcEntry
+	accs map[Entity]*pcAccount
 }
 
 func newPCShards() *pcShards { return &pcShards{seed: maphash.MakeSeed()} }
@@ -142,13 +176,13 @@ func (p *pcShards) lookup(account Entity, hashes []string, now time.Time) int {
 	s := p.shard(account)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := s.accs[account]
-	if m == nil {
+	a := s.accs[account]
+	if a == nil {
 		return -1
 	}
 	n := now.UnixMilli()
 	for i := len(hashes) - 1; i >= 0; i-- {
-		if e, ok := m[hashes[i]]; ok && e.exp > n {
+		if e, ok := a.byHash[hashes[i]]; ok && e.exp > n {
 			return i
 		}
 	}
@@ -163,15 +197,15 @@ func (p *pcShards) commit(account Entity, entries []PromptCacheEntry, now time.T
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.accs == nil {
-		s.accs = map[Entity]map[string]pcEntry{}
+		s.accs = map[Entity]*pcAccount{}
 	}
-	m := s.accs[account]
-	if m == nil {
-		m = map[string]pcEntry{}
-		s.accs[account] = m
+	a := s.accs[account]
+	if a == nil {
+		a = newPCAccount()
+		s.accs[account] = a
 	}
-	created := pcCommitEntries(m, now.UnixMilli(), entries)
-	if len(m) == 0 {
+	created := a.commit(now.UnixMilli(), entries, PromptCacheMaxEntries)
+	if len(a.byHash) == 0 {
 		delete(s.accs, account)
 	}
 	return created

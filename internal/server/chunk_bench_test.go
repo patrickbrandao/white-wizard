@@ -17,6 +17,9 @@ type discardConn struct{ net.Conn }
 
 func (discardConn) Write(p []byte) (int, error) { return len(p), nil }
 
+// SetWriteDeadline is a no-op: the writes never block.
+func (discardConn) SetWriteDeadline(time.Time) error { return nil }
+
 // benchChunkPath measures one content chunk end to end on the server side,
 // without the request around it: the plan's timer, the driver's chunk, the
 // SSE frame and the chunk-encoded write of fastWriter in direct mode.

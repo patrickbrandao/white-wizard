@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/valyala/fasthttp"
 )
@@ -47,6 +48,9 @@ var allocPeer = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4000}
 func (allocConn) Write(p []byte) (int, error) { return len(p), nil }
 func (allocConn) RemoteAddr() net.Addr        { return allocPeer }
 func (allocConn) LocalAddr() net.Addr         { return allocPeer }
+
+// SetWriteDeadline is a no-op: the streamed writes never block.
+func (allocConn) SetWriteDeadline(time.Time) error { return nil }
 
 // allocsPerMessage is the allocations of one POST /v1/messages through
 // Handle on a server with the anthropic driver and opts, the streamed body

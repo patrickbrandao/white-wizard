@@ -333,6 +333,7 @@ func (s *Server) Handle(ctx *fasthttp.RequestCtx) {
 	stop := watchDisconnect(ctx.Conn(), cancel)
 	fw.onClose = stop
 	fw.log = s.log
+	fw.writeTimeout = s.srv.WriteTimeout
 	in := engine.Input{
 		Driver:    m.drv,
 		Kind:      m.kind,

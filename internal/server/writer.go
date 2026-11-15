@@ -50,6 +50,9 @@ type fastWriter struct {
 	// log gets the panic of a stream function that had already written (see
 	// Stream); nil logs nothing.
 	log *slog.Logger
+	// writeTimeout is server.write_timeout (0 = none): fasthttp's absolute
+	// write deadline of the response, which a chunk write never extends.
+	writeTimeout time.Duration
 
 	// Streaming state, guarded by mu.
 	conn   net.Conn
@@ -60,7 +63,13 @@ type fastWriter struct {
 	ended  bool                // the stream function returned
 	fault  core.TransportFault // transport fault that ends the stream
 	broken bool                // a direct write failed
-	wake   chan struct{}       // signals Read: out has data or the stream ended
+	// writeLimit is the absolute deadline from writeTimeout (zero = none);
+	// clearDeadline tells Close to drop the deadline left by chunk writes,
+	// which fasthttp would not reset for the next request on the connection.
+	writeLimit    time.Time
+	armed         bool // a write deadline was set (armWriteLocked)
+	clearDeadline bool
+	wake          chan struct{} // signals Read: out has data or the stream ended
 	// panicked is the panic of a stream function that had written nothing;
 	// Stream hands it to the handler's goroutine.
 	panicked any
@@ -212,6 +221,7 @@ func (w *fastWriter) flushLocked() error {
 		}
 	}
 	w.pend = append(w.pend, '\r', '\n')
+	w.armWriteLocked()
 	_, err := w.conn.Write(w.pend[start:])
 	w.pend = w.pend[:chunkHead]
 	if err != nil {
@@ -223,6 +233,28 @@ func (w *fastWriter) flushLocked() error {
 }
 
 const hexDigits = "0123456789abcdef"
+
+// directWriteIdle is how long one write of a streamed chunk may block before
+// the client counts as gone (a variable so tests can shorten it). It bounds
+// each write, not the stream: a slow stream read normally is never cut.
+var directWriteIdle = 30 * time.Second
+
+// armWriteLocked gives the next write of a chunk directWriteIdle to make
+// progress (never past writeLimit), mu held. A peer that stops reading
+// without closing would otherwise block the write forever, with the stream
+// goroutine, its concurrency slot and the buffered frames held: the write
+// fails instead and the client is gone.
+func (w *fastWriter) armWriteLocked() {
+	if w.conn == nil {
+		return
+	}
+	dl := time.Now().Add(directWriteIdle)
+	if !w.writeLimit.IsZero() && w.writeLimit.Before(dl) {
+		dl = w.writeLimit
+	}
+	_ = w.conn.SetWriteDeadline(dl)
+	w.armed = true
+}
 
 // signal wakes Read (mu held).
 func (w *fastWriter) signal() {
@@ -245,6 +277,7 @@ func (w *fastWriter) Read(p []byte) (int, error) {
 			n := copy(p, w.out)
 			w.out = append(w.out[:0], w.out[n:]...)
 			w.handed = true
+			w.armWriteLocked() // fasthttp writes this chunk next
 			w.mu.Unlock()
 			return n, nil
 		}
@@ -263,6 +296,9 @@ func (w *fastWriter) Read(p []byte) (int, error) {
 			return 0, errors.New("transport fault " + string(f))
 		}
 		if w.ended {
+			// fasthttp resets the write deadline for the next response only
+			// when server.write_timeout is set.
+			w.clearDeadline = w.armed && w.writeTimeout <= 0
 			w.mu.Unlock()
 			return 0, io.EOF
 		}
@@ -282,6 +318,9 @@ func (w *fastWriter) Read(p []byte) (int, error) {
 // request is over for the engine and the disconnect watcher.
 func (w *fastWriter) Close() error {
 	w.end()
+	if w.clearDeadline { // set by Read in this same goroutine
+		_ = w.conn.SetWriteDeadline(time.Time{})
+	}
 	return nil
 }
 
@@ -453,5 +492,8 @@ func (w *fastWriter) endStream() {
 	_ = w.flushLocked()
 	w.ended = true
 	w.signal()
+	if w.writeTimeout > 0 {
+		w.writeLimit = time.Now().Add(w.writeTimeout)
+	}
 	w.mu.Unlock()
 }

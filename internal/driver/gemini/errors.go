@@ -151,11 +151,18 @@ func keyError(req *core.Request, e *core.Error) rpcError {
 	}
 }
 
+// limitCachedContents is the Extra["limit"] of the cachedContents cap.
+const limitCachedContents = "cached_contents"
+
 // quotaError is the 429 RESOURCE_EXHAUSTED with QuotaFailure, Help and
 // RetryInfo (public report gemini-cli#8437; não conferido).
 func quotaError(req *core.Request, e *core.Error) rpcError {
 	metric, id := "generate_content_paid_tier_requests", "GenerateRequestsPerMinutePerProjectPerModel"
 	switch l, _ := e.Extra["limit"].(string); l {
+	case limitCachedContents:
+		// The cap of cachedContents per owner: no generate quota to name
+		// (não conferido; the message comes in extraMessage).
+		return rpcError{code: 429, status: "RESOURCE_EXHAUSTED", message: msgQuota}
 	case "tpm", "itpm", "otpm", "tokens":
 		metric, id = "generate_content_paid_tier_input_token_count", "GenerateContentPaidTierInputTokensPerModelPerMinute"
 	case "rpd", "daily":

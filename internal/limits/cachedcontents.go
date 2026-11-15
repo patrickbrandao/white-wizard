@@ -2,6 +2,7 @@ package limits
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 	"sync"
@@ -17,12 +18,13 @@ import (
 // proposal of tmp/spec-batch/265.md (cache/valkey/README.md 2.6, pending
 // the guardian):
 //
-//	P:gcc:{gcc:<owner>}         zset  name -> create time (µs); the listing
+//	P:gcc:{gcc:<owner>}         zset  name -> expiry (ms); listing and cap
 //	P:gcc:{gcc:<owner>}:<name>  hash  model, disp, toks, ct, ut, exp, body
 //
-// Both carry the owner's hash tag, so one MULTI touches one slot. The hash
-// expires at exp (PEXPIREAT); the zset expires with the latest entry and
-// loses members of expired entries when listed.
+// Both carry the owner's hash tag, so one script touches one slot. The hash
+// expires at exp (PEXPIREAT); the zset expires with the latest entry, loses
+// expired members on every write (script cc_put) and members whose hash is
+// gone when listed.
 
 // CachedContent is one cachedContents entry. Body is opaque to the store:
 // the driver's encoding of systemInstruction, contents and tools.
@@ -39,11 +41,27 @@ type CachedContent struct {
 	Body                   []byte
 }
 
+// CachedContentMaxPerOwner is the most live entries one owner keeps (ADR
+// 0077, item 16): a write of a new name above it is refused.
+const CachedContentMaxPerOwner = 1000
+
+// ErrCachedContentsFull is CachedContentPut refusing a new name because the
+// owner already holds CachedContentMaxPerOwner live entries; nothing is
+// written.
+var ErrCachedContentsFull = errors.New("limits: cachedContents per owner limit reached")
+
+// ccSweepEvery is how often a write of any owner sweeps the expired entries
+// of every owner (memory store).
+const ccSweepEvery = time.Minute
+
 // CachedContentStore is implemented by stores that keep cachedContents
 // (optional, like ResponseRegistry). A get or list at now never returns an
 // entry whose Expire is not after now.
 type CachedContentStore interface {
-	// CachedContentPut creates or replaces the entry Owner/Name.
+	// CachedContentPut creates or replaces the entry Owner/Name; c.Update
+	// is the time of the write (expired entries of the owner do not count).
+	// A new name when the owner holds CachedContentMaxPerOwner live entries
+	// is ErrCachedContentsFull.
 	CachedContentPut(ctx context.Context, c CachedContent) error
 	// CachedContentGet returns the live entry or nil.
 	CachedContentGet(ctx context.Context, owner, name string, now time.Time) (*CachedContent, error)
@@ -88,8 +106,23 @@ func SharedCachedContents() CachedContentStore {
 // ---- Memory ----
 
 type ccMem struct {
-	mu sync.Mutex
-	m  map[string]map[string]CachedContent // owner -> name -> entry
+	mu    sync.Mutex
+	m     map[string]map[string]CachedContent // owner -> name -> entry
+	swept time.Time                           // write time of the last sweep of every owner
+}
+
+// dropExpired removes the expired entries of owner at now, and the owner
+// once it has none.
+func (c *ccMem) dropExpired(owner string, now time.Time) {
+	es := c.m[owner]
+	for name, e := range es {
+		if !now.Before(e.Expire) {
+			delete(es, name)
+		}
+	}
+	if len(es) == 0 {
+		delete(c.m, owner)
+	}
 }
 
 func (m *Memory) cachedContents() *ccMem {
@@ -101,6 +134,7 @@ func (c *ccMem) reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.m = map[string]map[string]CachedContent{}
+	c.swept = time.Time{}
 }
 
 // CachedContentPut implements CachedContentStore.
@@ -108,6 +142,22 @@ func (m *Memory) CachedContentPut(_ context.Context, c CachedContent) error {
 	s := m.cachedContents()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := c.Update
+	// Every write drops the owner's expired entries (at most the cap); once
+	// per ccSweepEvery it sweeps every owner, so the expired entries of an
+	// owner that never comes back leave memory too (amortized: one pass over
+	// the map per interval, not per request).
+	if now.Sub(s.swept) >= ccSweepEvery {
+		for owner := range s.m {
+			s.dropExpired(owner, now)
+		}
+		s.swept = now
+	} else {
+		s.dropExpired(c.Owner, now)
+	}
+	if _, ok := s.m[c.Owner][c.Name]; !ok && len(s.m[c.Owner]) >= CachedContentMaxPerOwner {
+		return ErrCachedContentsFull
+	}
 	if s.m[c.Owner] == nil {
 		s.m[c.Owner] = map[string]CachedContent{}
 	}
@@ -156,6 +206,9 @@ func (m *Memory) CachedContentDelete(_ context.Context, owner, name string) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m[owner], name)
+	if len(s.m[owner]) == 0 {
+		delete(s.m, owner)
+	}
 	return nil
 }
 
@@ -184,31 +237,27 @@ func ccExpireMs(t time.Time) int64 {
 	return ms
 }
 
-// CachedContentPut implements CachedContentStore: MULTI / HSET / PEXPIREAT
-// / ZADD / PEXPIREAT NX / PEXPIREAT GT / EXEC.
+// CachedContentPut implements CachedContentStore: script cc_put (README
+// 2.6), which drops the expired members of the index, refuses a new name at
+// CachedContentMaxPerOwner live ones and otherwise writes the hash, its
+// PEXPIREAT and the index member, atomically.
 func (v *Valkey) CachedContentPut(ctx context.Context, c CachedContent) error {
 	k, idx := v.ccKey(c.Owner, c.Name), v.ccIndex(c.Owner)
-	exp := ccExpireMs(c.Expire)
-	b := v.c.B()
+	args := []string{
+		ms(c.Update), strconv.Itoa(CachedContentMaxPerOwner), c.Name, itoa(ccExpireMs(c.Expire)),
+		c.Model, c.Display, strconv.Itoa(c.Tokens), itoa(c.Create.UnixMicro()), itoa(c.Update.UnixMicro()), itoa(c.Expire.UnixNano()), string(c.Body),
+	}
 	cctx, cancel := v.ctx(ctx)
 	defer cancel()
-	res := v.c.DoMulti(cctx,
-		b.Multi().Build(),
-		b.Hset().Key(k).FieldValue().
-			FieldValue("model", c.Model).
-			FieldValue("disp", c.Display).
-			FieldValue("toks", strconv.Itoa(c.Tokens)).
-			FieldValue("ct", itoa(c.Create.UnixMicro())).
-			FieldValue("ut", itoa(c.Update.UnixMicro())).
-			FieldValue("exp", itoa(c.Expire.UnixNano())).
-			FieldValue("body", string(c.Body)).Build(),
-		b.Pexpireat().Key(k).MillisecondsTimestamp(exp).Build(),
-		b.Zadd().Key(idx).ScoreMember().ScoreMember(float64(c.Create.UnixMicro()), c.Name).Build(),
-		b.Pexpireat().Key(idx).MillisecondsTimestamp(exp).Nx().Build(),
-		b.Pexpireat().Key(idx).MillisecondsTimestamp(exp).Gt().Build(),
-		b.Exec().Build(),
-	)
-	return firstErr(res)
+	res := v.pipe(cctx, scriptCall(luaCCPut, []string{idx, k}, args))
+	n, err := res[0].AsInt64()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrCachedContentsFull
+	}
+	return nil
 }
 
 // ccDecode reads a hash; a malformed or empty one is nil.

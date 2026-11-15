@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -43,6 +45,14 @@ const (
 
 // defaultCacheTTL is the TTL without ttl or expireTime (documented: 1 h).
 const defaultCacheTTL = time.Hour
+
+// maxTTLSeconds is the largest protobuf Duration (about 10 000 years): a
+// longer ttl is invalid, like a negative one.
+const maxTTLSeconds = 315_576_000_000
+
+// maxExpire is the last instant the store keeps (exp in ns since the epoch,
+// cache/valkey/README.md 2.6): a later expiry saturates there.
+var maxExpire = time.Unix(0, math.MaxInt64).UTC()
 
 // minCacheTokens is the smallest cache (observed with gemini-3.5-flash-lite:
 // min_total_token_count=1024); models[].prompt_cache.min_tokens overrides.
@@ -108,6 +118,17 @@ func listCaches(owner string, now time.Time) ([]*cachedContent, error) {
 // storeError is the 500 of a store that failed a write.
 func storeError() *core.Error { return &core.Error{Kind: core.ErrServerError} }
 
+// putError is the answer to a refused write: the 429 of an owner at
+// limits.CachedContentMaxPerOwner entries (ADR 0077, item 16; text não
+// conferido), else the 500 of a store error.
+func putError(err error) *core.Error {
+	if errors.Is(err, limits.ErrCachedContentsFull) {
+		msg := fmt.Sprintf("Too many cached contents for this project: the limit is %d. Delete unused cached contents and try again.", limits.CachedContentMaxPerOwner)
+		return &core.Error{Kind: core.ErrQuota, Extra: map[string]any{"limit": limitCachedContents, extraMessage: msg}}
+	}
+	return storeError()
+}
+
 // cacheOwner is who a cache belongs to: the account of the key (the real
 // scopes caches by project), else the key itself.
 func cacheOwner(req *core.Request) string {
@@ -159,17 +180,31 @@ func newCacheName() string {
 	return "cachedContents/" + string(b)
 }
 
-// parseTTL reads a proto3 Duration ("300s", "1.5s").
+// parseTTL reads a proto3 Duration ("300s", "1.5s"). A negative, NaN,
+// infinite or out-of-range value (above maxTTLSeconds) is invalid; one
+// beyond time.Duration saturates at its maximum (expiry then saturates at
+// maxExpire), so the result never depends on a float overflow.
 func parseTTL(s string) (time.Duration, bool) {
 	n, ok := strings.CutSuffix(s, "s")
 	if !ok {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(n, 64)
-	if err != nil || f < 0 {
+	if err != nil || math.IsNaN(f) || f < 0 || f > maxTTLSeconds {
 		return 0, false
 	}
-	return time.Duration(f * float64(time.Second)), true
+	if ns := f * float64(time.Second); ns < float64(math.MaxInt64) {
+		return time.Duration(ns), true
+	}
+	return math.MaxInt64, true
+}
+
+// clampExpire saturates t at maxExpire.
+func clampExpire(t time.Time) time.Time {
+	if t.After(maxExpire) {
+		return maxExpire
+	}
+	return t
 }
 
 // expiry applies ttl or expireTime of body to from; ok is false when
@@ -180,14 +215,14 @@ func expiry(body map[string]any, from time.Time) (time.Time, bool, *core.Error) 
 		if !ok {
 			return time.Time{}, false, invalid("Invalid value at 'cached_content.ttl' (type.googleapis.com/google.protobuf.Duration), " + quote(s))
 		}
-		return from.Add(d), true, nil
+		return clampExpire(from.Add(d)), true, nil
 	}
 	if s, ok := body["expireTime"].(string); ok {
 		t, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {
 			return time.Time{}, false, invalid("Invalid value at 'cached_content.expire_time' (type.googleapis.com/google.protobuf.Timestamp), " + quote(s))
 		}
-		return t, true, nil
+		return clampExpire(t), true, nil
 	}
 	return time.Time{}, false, nil
 }
@@ -264,8 +299,8 @@ func (d *Driver) cacheRequest(w core.ResponseWriter, req *core.Request, r route,
 				upd.expire = exp
 			}
 			upd.update = now.Truncate(time.Microsecond)
-			if putCache(owner, &upd) != nil {
-				d.WriteError(w, req, storeError(), nil)
+			if err := putCache(owner, &upd); err != nil {
+				d.WriteError(w, req, putError(err), nil)
 				return
 			}
 			writeJSON(w, req, 200, upd.obj())
@@ -322,6 +357,12 @@ func (d *Driver) createCache(w core.ResponseWriter, req *core.Request, owner str
 		d.WriteError(w, req, invalid(fmt.Sprintf("Cached content is too small. total_token_count=%d, min_total_token_count=%d", c.tokens, minTok)), nil)
 		return
 	}
+	if cw := m.Cfg.ContextWindow; cw > 0 && c.tokens > cw {
+		// Não conferido: the real's text for a cache above the model's
+		// context window (ADR 0077, item 16).
+		d.WriteError(w, req, invalid(fmt.Sprintf("Cached content is too large. total_token_count=%d, max_total_token_count=%d", c.tokens, cw)), nil)
+		return
+	}
 	c.create = now.Truncate(time.Microsecond)
 	c.update = c.create
 	exp, ok, e := expiry(obj, now)
@@ -333,8 +374,8 @@ func (d *Driver) createCache(w core.ResponseWriter, req *core.Request, owner str
 		exp = now.Add(defaultCacheTTL)
 	}
 	c.expire = exp
-	if putCache(owner, c) != nil {
-		d.WriteError(w, req, storeError(), nil)
+	if err := putCache(owner, c); err != nil {
+		d.WriteError(w, req, putError(err), nil)
 		return
 	}
 	writeJSON(w, req, 200, c.obj())

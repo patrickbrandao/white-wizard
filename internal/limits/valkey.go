@@ -118,7 +118,8 @@ var (
 	luaSetTier     = newScript("set_tier")
 	luaPCCommit    = newScript("pc_commit")
 	luaEscalate    = newScript("escalate")
-	allScripts     = []*script{luaCheck, luaCheckEntity, luaRelease, luaFinish, luaSetStatus, luaStrike, luaResetCount, luaSyncLocal, luaPeek, luaResetEntity, luaSetPolicy, luaSetTier, luaPCCommit, luaEscalate}
+	luaCCPut       = newScript("cc_put")
+	allScripts     = []*script{luaCheck, luaCheckEntity, luaRelease, luaFinish, luaSetStatus, luaStrike, luaResetCount, luaSyncLocal, luaPeek, luaResetEntity, luaSetPolicy, luaSetTier, luaPCCommit, luaEscalate, luaCCPut}
 )
 
 // NewValkey connects to store.addr, loads the scripts on every node and

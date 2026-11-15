@@ -630,6 +630,14 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		// Several auxiliary routes share a Kind (OpenRouter /key, /credits,
 		// /keys): the driver tells them apart by the route.
 		driver.SetRoute(in.Headers, in.Method, in.Path)
+		// The size limit holds here too (Gemini cachedContents keep the
+		// body; ADR 0077, item 16), before the credential as on the
+		// inference routes.
+		if bodyTooLarge(cfg, in.Body) {
+			drv.WriteError(w, bare, &core.Error{Kind: core.ErrRequestTooLarge, Message: "Request entity too large"}, nil)
+			e.count(drv, "", string(in.Kind), 413)
+			return
+		}
 		if driver.IsPublicRoute(drv, driver.Route{Method: in.Method, Path: in.Path, Kind: in.Kind}) {
 			authErr = nil // answered without a credential (OpenCode's device flow)
 		}

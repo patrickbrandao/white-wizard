@@ -18,6 +18,7 @@ Cenários YAML stateless, seleção, passos, variáveis e timing por passo (seç
 
 ## Dados
 - Apenas `attempts:{conv}:{step}` no store (TTL 1 h)
+- No store em memória, os pares vencidos são varridos acima de 100 000 pares e de novo só quando o mapa dobra desde a última varredura; `Reset` e o reset de conversas rebaixam esse limiar.
 
 ## Critérios de aceite
 - [ ] `file-agent-flow` roda 1 000 conversas simultâneas preservando ordem e ids de tool call

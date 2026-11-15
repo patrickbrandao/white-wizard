@@ -241,6 +241,7 @@ type Memory struct {
 	mu       sync.Mutex
 	ents     map[Entity]*entityRec
 	attempts map[string]attempt
+	attSweep int // len(attempts) above which the next sweep of expired pairs runs
 	events   []Event
 	maxEv    int
 	pol      memPolicies // local cluster policies (policies.go)
@@ -913,6 +914,9 @@ func (m *Memory) List(_ context.Context, status Status, limit int) ([]EntityStat
 	return out, nil
 }
 
+// attemptsSweepMin is the map size below which Attempts never sweeps.
+const attemptsSweepMin = 100000
+
 func (m *Memory) Attempts(_ context.Context, conversation, step string, ttl time.Duration) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -925,12 +929,15 @@ func (m *Memory) Attempts(_ context.Context, conversation, step string, ttl time
 	a.n++
 	a.exp = now.Add(ttl)
 	m.attempts[k] = a
-	if len(m.attempts) > 100000 {
+	if len(m.attempts) > max(m.attSweep, attemptsSweepMin) {
 		for kk, v := range m.attempts {
 			if now.After(v.exp) {
 				delete(m.attempts, kk)
 			}
 		}
+		// Sweep again only once the map doubles: amortized O(1) per call
+		// even when nothing expired.
+		m.attSweep = 2 * len(m.attempts)
 	}
 	return a.n, nil
 }
@@ -968,6 +975,7 @@ func (m *Memory) Reset(_ context.Context) error {
 	defer m.mu.Unlock()
 	m.ents = map[Entity]*entityRec{}
 	m.attempts = map[string]attempt{}
+	m.attSweep = 0
 	m.events = nil
 	m.pcache().reset()
 	m.responses().reset()

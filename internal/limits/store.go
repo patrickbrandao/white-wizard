@@ -529,6 +529,7 @@ func (m *Memory) ResetConversations(_ context.Context, conversation string) (int
 			convs[c] = struct{}{}
 		}
 		m.attempts = map[string]attempt{}
+		m.attSweep = 0
 		return len(convs), nil
 	}
 	n := 0
@@ -539,5 +540,7 @@ func (m *Memory) ResetConversations(_ context.Context, conversation string) (int
 			n = 1
 		}
 	}
+	// The sweep threshold follows the shrunk map (Attempts).
+	m.attSweep = min(m.attSweep, 2*len(m.attempts))
 	return n, nil
 }

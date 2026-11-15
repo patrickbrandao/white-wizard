@@ -37,3 +37,15 @@ func TestMembersAndKinds(t *testing.T) {
 		t.Fatal("bad escape decoded")
 	}
 }
+
+// TestMembersTruncated (audit of 2026-11-15, report 489): a truncated
+// object is reported as not well-formed instead of slicing past its end,
+// whatever the capacity of the buffer behind it.
+func TestMembersTruncated(t *testing.T) {
+	for _, s := range []string{`{"`, `{"a":1,"`, `{"model"`, `{"model":`, `{"a`, `{"a":"x`} {
+		exact := append(make([]byte, 0, len(s)), s...)
+		if _, ok := Members(exact); ok {
+			t.Errorf("%s: reported as an object", s)
+		}
+	}
+}

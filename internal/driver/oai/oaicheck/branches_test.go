@@ -56,6 +56,11 @@ func TestValidateOpenAIRefusals(t *testing.T) {
 		{driver.KindChat, `{"model":"m",` + hiMsgs + `,"response_format":{"type":"json_schema","json_schema":{"name":"out","strict":true,"schema":` + noAP + `}}}`, "response_format", "", "Invalid schema for response_format 'out': In context=(), 'additionalProperties' is required to be supplied and to be false.", core.ErrInvalidRequest},
 		{driver.KindResponses, `{`, "", "invalid_json", oai.ResponsesBadJSON, core.ErrInvalidRequest},
 		{driver.KindResponses, `[1]`, "", "invalid_json", oai.ResponsesBadJSON, core.ErrInvalidRequest},
+		// Truncated bodies that broke the member scan (audit of
+		// 2026-11-15, report 489).
+		{driver.KindResponses, `{"`, "", "invalid_json", oai.ResponsesBadJSON, core.ErrInvalidRequest},
+		{driver.KindResponses, `{"a":1,"`, "", "invalid_json", oai.ResponsesBadJSON, core.ErrInvalidRequest},
+		{driver.KindResponses, `{"model"`, "", "invalid_json", oai.ResponsesBadJSON, core.ErrInvalidRequest},
 		{driver.KindResponses, `{"model":"gpt",` + hiMsgs + `}`, "", "unsupported_parameter", responsesMessagesMoved, core.ErrInvalidRequest},
 		{driver.KindResponses, `{"input":"x"}`, "model", "missing_required_parameter", "Missing required parameter: 'model'.", core.ErrInvalidRequest},
 		{driver.KindResponses, `{"model":1,"input":"x"}`, "model", "invalid_type", "Invalid type for 'model': expected a string, but got an integer instead.", core.ErrInvalidRequest},

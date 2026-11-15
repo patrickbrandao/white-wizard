@@ -126,7 +126,9 @@ func SkipValue(b []byte, i int) int {
 }
 
 // Members splits a well-formed JSON object into its members in document
-// order. It reports false when v is not an object.
+// order. It reports false when v is not an object; a truncated object is
+// reported as false too, never sliced past its end (validate with
+// json.Valid first for anything else that is malformed).
 func Members(v []byte) ([]Field, bool) {
 	v = TrimSpace(v)
 	if len(v) == 0 || v[0] != '{' {
@@ -136,6 +138,9 @@ func Members(v []byte) ([]Field, bool) {
 	i := SkipSpace(v, 1)
 	for i < len(v) && v[i] == '"' {
 		end := SkipString(v, i)
+		if end < i+2 { // unterminated key
+			return nil, false
+		}
 		key := string(v[i+1 : end-1])
 		for _, c := range v[i+1 : end-1] {
 			if c == '\\' {
@@ -143,14 +148,21 @@ func Members(v []byte) ([]Field, bool) {
 				break
 			}
 		}
-		i = SkipSpace(v, end) + 1 // ':'
-		i = SkipSpace(v, i)
+		if i = SkipSpace(v, end); i >= len(v) || v[i] != ':' {
+			return nil, false
+		}
+		if i = SkipSpace(v, i+1); i >= len(v) {
+			return nil, false
+		}
 		vend := SkipValue(v, i)
 		out = append(out, Field{key, v[i:vend]})
 		i = SkipSpace(v, vend)
 		if i < len(v) && v[i] == ',' {
 			i = SkipSpace(v, i+1)
 		}
+	}
+	if i >= len(v) || v[i] != '}' {
+		return nil, false
 	}
 	return out, true
 }

@@ -90,8 +90,11 @@ func openAIResponsesCheck(models driver.Models, body []byte) *core.Error {
 // ResponsesBody runs the checks 1 to 6 of the order above and returns the
 // members of the body and the model name.
 func ResponsesBody(body []byte) ([]js.Field, string, *core.Error) {
+	if !json.Valid(body) { // jsonscan walks well-formed JSON only
+		return nil, "", oaiErr(oai.ResponsesBadJSON, "", "invalid_json")
+	}
 	fs, ok := js.Members(body)
-	if !ok || !json.Valid(body) {
+	if !ok {
 		return nil, "", oaiErr(oai.ResponsesBadJSON, "", "invalid_json")
 	}
 	if _, has := js.Lookup(fs, "messages"); has {

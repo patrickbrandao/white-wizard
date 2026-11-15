@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -48,6 +49,7 @@ type Valkey struct {
 
 	started time.Time
 	opts    ValkeyOptions
+	hb      hbSource // counters and store state of the heartbeat
 	stop    chan struct{}
 	wg      sync.WaitGroup
 	once    sync.Once
@@ -1648,6 +1650,67 @@ func (v *Valkey) Ping(ctx context.Context) error {
 
 // ---- heartbeat ----
 
+// InstanceStats are the data plane counters the heartbeat publishes in
+// inst:{id} (cache/valkey/README.md 2.2).
+type InstanceStats struct {
+	// Requests is the cumulative count of served requests (the total of
+	// wwz_requests_total); the heartbeat publishes its rate since the
+	// previous beat as rps.
+	Requests int64
+	// Conns are the TCP connections open on the data plane
+	// (wwz_connections_open), InFlight the requests being served
+	// (wwz_requests_in_flight).
+	Conns, InFlight int64
+}
+
+// hbSource holds what the heartbeat reads from outside the store; without
+// it the heartbeat publishes zeros and store "ok".
+type hbSource struct {
+	stats atomic.Pointer[func() InstanceStats]
+	state atomic.Pointer[func() string] // ok, open or local (Fallback)
+
+	mu      sync.Mutex
+	lastReq int64     // Requests at the previous beat with stats
+	lastAt  time.Time // time of that beat (zero = since started)
+}
+
+// SetInstanceStats sets the source of the rps, conns and inflight fields of
+// the heartbeat; nil restores the zeros.
+func (v *Valkey) SetInstanceStats(fn func() InstanceStats) {
+	if fn == nil {
+		v.hb.stats.Store(nil)
+		return
+	}
+	v.hb.stats.Store(&fn)
+}
+
+// setStoreState sets the source of the store field of the heartbeat.
+func (v *Valkey) setStoreState(fn func() string) { v.hb.state.Store(&fn) }
+
+// beatFields returns the rps, conns, inflight and store fields at now.
+func (v *Valkey) beatFields(now time.Time) (rps, conns, inflight, store string) {
+	rps, conns, inflight, store = "0", "0", "0", "ok"
+	if fn := v.hb.state.Load(); fn != nil {
+		store = (*fn)()
+	}
+	fn := v.hb.stats.Load()
+	if fn == nil {
+		return rps, conns, inflight, store
+	}
+	st := (*fn)()
+	v.hb.mu.Lock()
+	since := v.hb.lastAt
+	if since.IsZero() {
+		since = v.started
+	}
+	if d := now.Sub(since).Seconds(); d > 0 && st.Requests >= v.hb.lastReq {
+		rps = strconv.FormatFloat(float64(st.Requests-v.hb.lastReq)/d, 'f', 2, 64)
+	}
+	v.hb.lastReq, v.hb.lastAt = st.Requests, now
+	v.hb.mu.Unlock()
+	return rps, itoa(st.Conns), itoa(st.InFlight), store
+}
+
 // beat publishes inst:{id} and prunes idx:inst (README 6).
 func (v *Valkey) beat(ctx context.Context) {
 	now := time.Now()
@@ -1655,8 +1718,9 @@ func (v *Valkey) beat(ctx context.Context) {
 	idx := v.p + ":idx:inst"
 	cctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
+	rps, conns, inflight, store := v.beatFields(now)
 	res := v.pipe(cctx,
-		cmdCall(k, "HSET", k, "id", v.instance, "version", v.opts.Version, "addr", v.opts.Addr, "started", ms(v.started), "beat", ms(now), "rps", "0", "conns", "0", "inflight", "0", "store", "ok"),
+		cmdCall(k, "HSET", k, "id", v.instance, "version", v.opts.Version, "addr", v.opts.Addr, "started", ms(v.started), "beat", ms(now), "rps", rps, "conns", conns, "inflight", inflight, "store", store),
 		cmdCall(k, "PEXPIRE", k, "15000"),
 		cmdCall(idx, "ZADD", idx, ms(now), v.instance),
 		cmdCall(idx, "ZREMRANGEBYSCORE", idx, "-inf", itoa(now.UnixMilli()-15000)),

@@ -16,6 +16,7 @@ import (
 
 	"github.com/patrickbrandao/white-wizard/internal/admin"
 	"github.com/patrickbrandao/white-wizard/internal/config"
+	"github.com/patrickbrandao/white-wizard/internal/driver"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/anthropic"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/azure"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/gemini"
@@ -476,6 +477,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, read
 		return exitError
 	}
 	mreg.NewGaugeFunc("wwz_connections_open", "TCP connections open on the data plane", srv.OpenConnections)
+	publishInstanceStats(store, m, srv.OpenConnections)
 	dataLns, err := srv.Listen("")
 	if err != nil {
 		log.Error("data plane listen", "addr", cfg.Server.Listen, "err", err)
@@ -533,6 +535,31 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, read
 	waitPromotions(sctx, eng.Promoter().Wait, log)
 	log.Info("wwz stopped")
 	return code
+}
+
+// instanceStatsSink is a store whose heartbeat publishes the data plane
+// counters (limits.Fallback, limits.Valkey).
+type instanceStatsSink interface {
+	SetInstanceStats(fn func() limits.InstanceStats)
+}
+
+// publishInstanceStats hands the heartbeat of a Valkey store (inst:{id},
+// cache/valkey/README.md 2.2) the counters behind wwz_requests_total,
+// wwz_connections_open and wwz_requests_in_flight; other stores have no
+// heartbeat.
+func publishInstanceStats(store limits.Store, m *engine.Metrics, conns func() int64) {
+	sink, ok := store.(instanceStatsSink)
+	if !ok {
+		return
+	}
+	drivers := driver.Names()
+	sink.SetInstanceStats(func() limits.InstanceStats {
+		var inflight int64
+		for _, d := range drivers {
+			inflight += m.InFlight.Value(d)
+		}
+		return limits.InstanceStats{Requests: m.Requests.Total(), Conns: conns(), InFlight: inflight}
+	})
 }
 
 // waitPromotions waits for the background promotions of the Promoter (task

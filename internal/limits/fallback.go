@@ -38,6 +38,8 @@ type Fallback struct {
 	memMu sync.Mutex
 	mem   *Memory
 
+	stats atomic.Pointer[func() InstanceStats] // heartbeat counters (SetInstanceStats)
+
 	stop chan struct{}
 	wg   sync.WaitGroup
 	once sync.Once
@@ -79,12 +81,42 @@ func NewFallback(ctx context.Context, cfg config.StoreConfig, connect func(conte
 		}
 	} else {
 		f.v = v
+		f.attach(v)
 		if f.onChange != nil {
 			f.onChange(false)
 		}
 	}
 	f.wg.Go(f.prober)
 	return f
+}
+
+// attach hands the heartbeat of v the circuit state and the counters.
+func (f *Fallback) attach(v *Valkey) {
+	v.setStoreState(f.storeState)
+	if fn := f.stats.Load(); fn != nil {
+		v.SetInstanceStats(*fn)
+	}
+}
+
+// storeState is the store field of the heartbeat (README 2.2): ok with the
+// circuit closed; while open, local with on_down: local and open otherwise.
+func (f *Fallback) storeState() string {
+	switch {
+	case !f.open.Load():
+		return "ok"
+	case f.mode == "local":
+		return "local"
+	}
+	return "open"
+}
+
+// SetInstanceStats sets the counters published by the heartbeat
+// (Valkey.SetInstanceStats), also for a connection made later.
+func (f *Fallback) SetInstanceStats(fn func() InstanceStats) {
+	f.stats.Store(&fn)
+	if v := f.Valkey(); v != nil {
+		v.SetInstanceStats(fn)
+	}
 }
 
 // CircuitOpen reports whether the store is currently bypassed.
@@ -164,6 +196,7 @@ func (f *Fallback) prober() {
 				f.mu.Lock()
 				f.v = v
 				f.mu.Unlock()
+				f.attach(v)
 			}
 		} else {
 			err = v.Ping(ctx)

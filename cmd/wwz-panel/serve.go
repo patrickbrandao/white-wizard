@@ -68,7 +68,7 @@ func setup(ctx context.Context, cfg *config.Config, log *slog.Logger) (*panel, e
 		p.auth, err = auth.New(ctx, auth.Options{Store: st, Config: cfg, Logger: log, Hasher: authHasher, ClientIP: ipOf})
 	}
 	if err == nil {
-		err = p.auth.SyncUsers(ctx, cfg.Users)
+		err = p.auth.SyncUsers(ctx, cfg.Users, cfg.UsersDeclared)
 	}
 	if err != nil {
 		_ = st.Close()

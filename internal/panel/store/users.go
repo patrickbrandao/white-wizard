@@ -166,20 +166,23 @@ type SyncResult int
 // UpsertYAML outcomes.
 const (
 	SyncCreated  SyncResult = iota + 1 // new user with source yaml
-	SyncUpdated                        // existing yaml user: hash and role refreshed
+	SyncUpdated                        // existing yaml user: hash and role refreshed, enabled
 	SyncConflict                       // name taken by a bootstrap/oidc user: untouched
 )
 
 // UpsertYAML synchronizes one panel.yaml user (spec 016): inserts it with
 // source yaml, updates hash and role of a user that already came from the
-// YAML (revoking its sessions when the role changes) and never overwrites a
-// user of another source (SyncConflict; the caller logs it).
+// YAML (enabling it again and revoking its sessions when the role or the
+// hash changes, ADR 0077 item 8) and never overwrites a user of another
+// source (SyncConflict; the caller logs it).
 func (r *Users) UpsertYAML(ctx context.Context, name, role, hash string) (SyncResult, error) {
 	var out SyncResult
 	err := r.s.tx(ctx, func(tx *sql.Tx) error {
 		var id int64
 		var source, oldRole string
-		err := tx.QueryRowContext(ctx, "SELECT id, source, role FROM users WHERE name = ?", name).Scan(&id, &source, &oldRole)
+		var oldHash sql.NullString
+		err := tx.QueryRowContext(ctx, "SELECT id, source, role, password_hash FROM users WHERE name = ?", name).
+			Scan(&id, &source, &oldRole, &oldHash)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			_, err = r.create(ctx, tx, User{Name: name, Role: role, Source: SourceYAML, PasswordHash: hash})
@@ -192,12 +195,12 @@ func (r *Users) UpsertYAML(ctx context.Context, name, role, hash string) (SyncRe
 			return nil
 		}
 		now := ms(r.s.now())
-		if _, err := tx.ExecContext(ctx, "UPDATE users SET role = ?, password_hash = ?, updated_at = ? WHERE id = ?",
+		if _, err := tx.ExecContext(ctx, "UPDATE users SET role = ?, password_hash = ?, disabled = 0, updated_at = ? WHERE id = ?",
 			role, nullStr(hash), now, id); err != nil {
 			return mapErr(err)
 		}
 		out = SyncUpdated
-		if oldRole == role {
+		if oldRole == role && oldHash.String == hash {
 			return nil
 		}
 		_, err = tx.ExecContext(ctx, revokeUserSQL, now, now, id)

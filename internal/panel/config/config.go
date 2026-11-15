@@ -65,6 +65,10 @@ type Config struct {
 	APIToken string
 	OIDC     OIDC
 	Users    []User
+	// UsersDeclared reports whether a panel.yaml was loaded with the users
+	// key (even empty): only then yaml users missing from Users are
+	// disabled at boot (ADR 0077, item 8).
+	UsersDeclared bool
 	// TrustedProxies are the proxies (CIDR or bare IP) whose
 	// X-Forwarded-For / X-Real-IP the panel trusts for the client IP of the
 	// login limiter, sessions.ip and audit.ip. Empty = trust none (use
@@ -159,6 +163,8 @@ type file struct {
 	OIDC          fileOIDC      `yaml:"oidc"`
 	// TrustedProxies is trusted_proxies.
 	TrustedProxies []string `yaml:"trusted_proxies"`
+	// usersSet: the document has the users key (set by parseFile).
+	usersSet bool
 }
 
 type fileBackup struct {
@@ -327,6 +333,7 @@ func Load(f Flags, getenv func(string) string) (*Config, error) {
 	for _, u := range y.Users {
 		c.Users = append(c.Users, User(u))
 	}
+	c.UsersDeclared = y.usersSet
 
 	errs = append(errs, c.Validate())
 	if err := errors.Join(errs...); err != nil {
@@ -356,6 +363,9 @@ func parseFile(data []byte) (file, error) {
 	}
 	if err := yaml.UnmarshalWithOptions(data, &y, yaml.Strict()); err != nil {
 		return y, fmt.Errorf("panel config: %w", err)
+	}
+	if m, ok := raw.(map[string]any); ok {
+		_, y.usersSet = m["users"]
 	}
 	return y, nil
 }

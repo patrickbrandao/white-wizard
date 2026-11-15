@@ -384,13 +384,21 @@ func TestUpsertYAML(t *testing.T) {
 	}
 	ana, _ := s.Users.GetByName(ctx, "ana")
 	sess := mkSession(t, s, ana.ID, "y1", time.Hour)
-	// Same role: hash refreshed, session kept.
-	if r, err := s.Users.UpsertYAML(ctx, "ana", RoleViewer, "h2"); err != nil || r != SyncUpdated {
+	// Same role and hash: session kept.
+	if r, err := s.Users.UpsertYAML(ctx, "ana", RoleViewer, "h1"); err != nil || r != SyncUpdated {
 		t.Fatalf("update %v %v", r, err)
 	}
 	if _, err := s.Sessions.GetActive(ctx, sess.ID); err != nil {
-		t.Fatal("same role revoked")
+		t.Fatal("unchanged user revoked")
 	}
+	// Same role, new hash: sessions revoked (ADR 0077, item 8).
+	if r, err := s.Users.UpsertYAML(ctx, "ana", RoleViewer, "h2"); err != nil || r != SyncUpdated {
+		t.Fatalf("update %v %v", r, err)
+	}
+	if _, err := s.Sessions.GetActive(ctx, sess.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("hash change kept session")
+	}
+	sess = mkSession(t, s, ana.ID, "y3", time.Hour)
 	if r, err := s.Users.UpsertYAML(ctx, "ana", RoleOperator, "h3"); err != nil || r != SyncUpdated {
 		t.Fatalf("role update %v %v", r, err)
 	}
@@ -400,6 +408,16 @@ func TestUpsertYAML(t *testing.T) {
 	ana, _ = s.Users.GetByName(ctx, "ana")
 	if ana.PasswordHash != "h3" || ana.Role != RoleOperator || ana.Source != SourceYAML {
 		t.Fatalf("ana %+v", ana)
+	}
+	// A disabled yaml user back in the file is enabled again.
+	if err := s.Users.SetDisabled(ctx, ana.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Users.UpsertYAML(ctx, "ana", RoleOperator, "h3"); err != nil {
+		t.Fatal(err)
+	}
+	if ana, _ = s.Users.GetByName(ctx, "ana"); ana.Disabled {
+		t.Fatal("yaml user not enabled again")
 	}
 	// Bootstrap user is never overwritten.
 	if _, err := s.Users.Create(ctx, User{Name: "admin", Role: RoleOperator, Source: SourceBootstrap, PasswordHash: "b"}); err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestSyncUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	users := []config.User{{Name: "ana", Role: store.RoleViewer, PasswordHash: h}, {Name: "admin", Role: store.RoleViewer, PasswordHash: h}}
-	if err := e.svc.SyncUsers(ctx, users); err != nil {
+	if err := e.svc.SyncUsers(ctx, users, true); err != nil {
 		t.Fatal(err)
 	}
 	ana, err := e.st.Users.GetByName(ctx, "ana")
@@ -111,7 +112,7 @@ func TestSyncUsers(t *testing.T) {
 		t.Fatal("conflito não logado")
 	}
 	users[0].Role = store.RoleOperator
-	if err := e.svc.SyncUsers(ctx, users[:1]); err != nil {
+	if err := e.svc.SyncUsers(ctx, users[:1], true); err != nil {
 		t.Fatal(err)
 	}
 	if ana, _ = e.st.Users.GetByName(ctx, "ana"); ana.Role != store.RoleOperator {
@@ -121,8 +122,88 @@ func TestSyncUsers(t *testing.T) {
 		t.Fatal("login com hash do YAML falhou")
 	}
 	_ = e.st.Close()
-	if err := e.svc.SyncUsers(ctx, users); err == nil {
+	if err := e.svc.SyncUsers(ctx, users, true); err == nil {
 		t.Fatal("esperado erro do store")
+	}
+}
+
+// TestSyncUsersRemoved: a yaml user missing from a declared list is
+// disabled (sessions revoked, login 401) and enabled again when it comes
+// back; bootstrap and oidc users are untouched; without a declared list
+// nobody is disabled (ADR 0077, item 8).
+func TestSyncUsersRemoved(t *testing.T) {
+	e := newEnv(t, nil)
+	h, _ := fastHasher.Hash("pw")
+	for _, u := range []store.User{
+		{Name: "admin", Role: store.RoleOperator, Source: store.SourceBootstrap, PasswordHash: h},
+		{Name: "oi", Role: store.RoleViewer, Source: store.SourceOIDC, OIDCSubject: "iss|1"},
+	} {
+		if _, err := e.st.Users.Create(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ana := config.User{Name: "ana", Role: store.RoleOperator, PasswordHash: h}
+	bia := config.User{Name: "bia", Role: store.RoleViewer, PasswordHash: h}
+	if err := e.svc.SyncUsers(ctx, []config.User{ana, bia}, true); err != nil {
+		t.Fatal(err)
+	}
+	cookie, _ := e.login("ana", "pw")
+	authed := func() error {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+		r.AddCookie(cookie)
+		_, err := e.svc.Authenticate(r)
+		return err
+	}
+	if err := authed(); err != nil {
+		t.Fatal(err)
+	}
+	// File without users: nobody is disabled.
+	if err := e.svc.SyncUsers(ctx, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := authed(); err != nil {
+		t.Fatalf("lista não declarada desativou: %v", err)
+	}
+	// ana leaves the list.
+	if err := e.svc.SyncUsers(ctx, []config.User{bia}, true); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := e.st.Users.GetByName(ctx, "ana"); !u.Disabled {
+		t.Fatal("removida do panel.yaml continua ativa")
+	}
+	if !errors.Is(authed(), ErrUnauthenticated) {
+		t.Fatal("sessão da removida continua ativa")
+	}
+	rec := serve(e.svc.LoginHandler(), jsonReq(http.MethodPost, "/api/v1/login", LoginRequest{"ana", "pw"}))
+	wantProblem(t, rec, http.StatusUnauthorized, "unauthorized")
+	if !strings.Contains(e.logs.String(), "removido do panel.yaml") {
+		t.Fatalf("desativação não logada: %s", e.logs)
+	}
+	// Empty declared list: every yaml user off, bootstrap and oidc untouched.
+	if err := e.svc.SyncUsers(ctx, []config.User{}, true); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"ana": true, "bia": true, "admin": false, "oi": false} {
+		if u, _ := e.st.Users.GetByName(ctx, name); u.Disabled != want {
+			t.Errorf("%s: disabled = %v, quer %v", name, u.Disabled, want)
+		}
+	}
+	// ana comes back.
+	if err := e.svc.SyncUsers(ctx, []config.User{ana}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, me := e.login("ana", "pw"); me.Name != "ana" {
+		t.Fatal("de volta ao panel.yaml e sem login")
+	}
+	// Failure disabling.
+	e.sqlExec("CREATE TRIGGER no_disable BEFORE UPDATE OF disabled ON users BEGIN SELECT RAISE(FAIL, 'boom'); END")
+	if err := e.svc.SyncUsers(ctx, nil, true); err == nil {
+		t.Fatal("falha ao desativar ignorada")
+	}
+	e.sqlExec("DROP TRIGGER no_disable")
+	_ = e.st.Close()
+	if err := e.svc.SyncUsers(ctx, nil, true); err == nil {
+		t.Fatal("falha ao listar ignorada")
 	}
 }
 

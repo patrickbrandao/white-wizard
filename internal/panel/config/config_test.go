@@ -134,6 +134,7 @@ func TestYAML(t *testing.T) {
 		},
 		Users:          []User{{Name: "ana", Role: RoleOperator, PasswordHash: "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA"}},
 		TrustedProxies: []string{"10.0.0.0/8", "192.0.2.10"},
+		UsersDeclared:  true,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("yaml:\n got %+v\nwant %+v", c, want)
@@ -354,5 +355,24 @@ func TestTrustedProxies(t *testing.T) {
 	p = writeYAML(t, "trusted_proxies: [\"10.0.0.0/33\"]\n")
 	if _, err = Load(Flags{Config: p}, env(nil)); !hasField(err, "trusted_proxies") {
 		t.Fatalf("yaml inválido: %v", err)
+	}
+}
+
+// TestUsersDeclared: only a loaded panel.yaml with the users key (even empty
+// or null) declares the list of yaml users (ADR 0077, item 8).
+func TestUsersDeclared(t *testing.T) {
+	for body, want := range map[string]bool{
+		"users: []\n":       true,
+		"users:\n":          true,
+		"log_level: info\n": false,
+		"":                  false,
+	} {
+		c, err := Load(Flags{Config: writeYAML(t, body)}, env(nil))
+		if err != nil || c.UsersDeclared != want {
+			t.Errorf("%q: %v %v", body, c, err)
+		}
+	}
+	if c, err := Load(Flags{}, env(nil)); err != nil || c.UsersDeclared {
+		t.Fatalf("sem panel.yaml: %v %v", c, err)
 	}
 }

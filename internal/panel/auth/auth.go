@@ -136,9 +136,14 @@ func (s *Service) sessionKey(ctx context.Context) ([]byte, error) {
 
 // SyncUsers inserts or refreshes the panel.yaml users (source yaml). Users
 // of another source with the same name are left untouched and logged
-// (spec 016). Run it after store.Bootstrap.
-func (s *Service) SyncUsers(ctx context.Context, users []config.User) error {
+// (spec 016). With declared (the panel.yaml has the users key), yaml users
+// missing from users are disabled, which revokes their sessions, and logged
+// (ADR 0077, item 8); bootstrap and oidc users are never touched. Run it
+// after store.Bootstrap.
+func (s *Service) SyncUsers(ctx context.Context, users []config.User, declared bool) error {
+	keep := make(map[string]bool, len(users))
 	for _, u := range users {
+		keep[u.Name] = true
 		res, err := s.st.Users.UpsertYAML(ctx, u.Name, u.Role, u.PasswordHash)
 		if err != nil {
 			return fmt.Errorf("auth: usuário %q do panel.yaml: %w", u.Name, err)
@@ -146,6 +151,22 @@ func (s *Service) SyncUsers(ctx context.Context, users []config.User) error {
 		if res == store.SyncConflict {
 			s.log.Warn("painel: usuário do panel.yaml ignorado, nome já usado por outra origem", "user", u.Name)
 		}
+	}
+	if !declared {
+		return nil
+	}
+	all, err := s.st.Users.List(ctx)
+	if err != nil {
+		return fmt.Errorf("auth: listar usuários: %w", err)
+	}
+	for _, u := range all {
+		if u.Source != store.SourceYAML || keep[u.Name] || u.Disabled {
+			continue
+		}
+		if err := s.st.Users.SetDisabled(ctx, u.ID, true); err != nil {
+			return fmt.Errorf("auth: desativar %q, fora do panel.yaml: %w", u.Name, err)
+		}
+		s.log.Warn("painel: usuário removido do panel.yaml desativado, sessões revogadas", "user", u.Name)
 	}
 	return nil
 }

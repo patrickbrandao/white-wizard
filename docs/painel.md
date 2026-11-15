@@ -39,6 +39,10 @@ Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variá
 
 Valor inválido (inteiro, booleano, duração ou proxy) aborta o boot com o nome da variável. Segredos (senhas, chave de sessão, tokens, segredo OIDC) nunca vão para o YAML nem para o log.
 
+### Usuários do `panel.yaml`
+
+Os usuários de `users:` entram no banco a cada boot (origem `yaml`). Trocar o `password_hash` ou o `role` de um deles derruba as sessões abertas dele. Tirar um usuário da lista o desativa no boot seguinte: as sessões dele são revogadas, o login devolve 401 e o log mostra `usuário removido do panel.yaml desativado`; recolocá-lo na lista o reativa. Isso só acontece quando o `panel.yaml` é carregado e tem a chave `users` (`users: []` desativa todos os do YAML). Subir sem `panel.yaml`, ou com um arquivo sem `users`, não desativa ninguém. O operador do bootstrap e os usuários OIDC não são afetados. A sessão expira só por inatividade (`session.ttl`, deslizante): uma aba aberta a mantém viva enquanto o usuário estiver ativo.
+
 ### IP do cliente atrás de proxy
 
 O limite de login (10 tentativas por minuto por IP), `sessions.ip` e `audit.ip` usam o IP do cliente. Por padrão é o endereço da conexão TCP. Atrás de um proxy reverso (Traefik, Nginx, haproxy em `mode http`) esse endereço é sempre o do proxy: todos os visitantes dividem o mesmo limite, e quem erra 10 senhas num minuto impede o login de todos. Para usar o cliente real, liste a rede do proxy:

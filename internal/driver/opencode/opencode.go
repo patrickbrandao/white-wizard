@@ -100,7 +100,8 @@ func (d *Driver) Sniff(h driver.Headers) bool {
 // free/messages_x_api_key.json) and the Gemini routes x-goog-api-key
 // (conferred, gen_goog), never ?key= (gen_querykey). public, in any of
 // them, is the free mode without an account (ADR 0072, item 4): Anonymous,
-// never looked up in keys[].
+// never looked up in keys[]. The session is the gateway's first check
+// (spec 006), so it is listed as missing with or without a credential.
 func (d *Driver) Authenticate(h driver.Headers) driver.Credential {
 	auth := h.Get("authorization")
 	path := h.Get("x-wwz-path")
@@ -113,10 +114,12 @@ func (d *Driver) Authenticate(h driver.Headers) driver.Credential {
 	case strings.Contains(path, googleSegment) && h.Get("x-goog-api-key") != "":
 		c = driver.Credential{Key: h.Get("x-goog-api-key"), Scheme: "x-goog-api-key"}
 	default:
-		return driver.Credential{Scheme: "none"}
+		c = driver.Credential{Scheme: "none"}
 	}
-	c.Anonymous = c.Key == publicKey
-	c.Workspace = h.Get("x-opencode-org-id")
+	if c.Scheme != "none" {
+		c.Anonymous = c.Key == publicKey
+		c.Workspace = h.Get("x-opencode-org-id")
+	}
 	if h.Get("x-opencode-session") == "" {
 		c.Missing = append(c.Missing, "x-opencode-session")
 	}

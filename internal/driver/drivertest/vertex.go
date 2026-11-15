@@ -90,7 +90,7 @@ func (s *suite) vertexAuth(t *testing.T) {
 		{"x-goog-api-key", driver.MapHeaders{"x-goog-api-key": "oc_sk_1", "x-opencode-session": "s"}, "oc_sk_1", "x-goog-api-key"},
 		{"bearer", driver.MapHeaders{"authorization": "Bearer oc_sk_2", "x-opencode-session": "s"}, "oc_sk_2", "bearer"},
 		{"query_key_ignored", driver.MapHeaders{driver.QueryHeader: "key=oc_sk_3", "x-opencode-session": "s"}, "", "none"},
-		{"none", driver.MapHeaders{}, "", "none"},
+		{"none", driver.MapHeaders{"x-opencode-session": "s"}, "", "none"},
 	}
 	for _, c := range cases {
 		s.run(t, c.name, func(t *testing.T) {

@@ -322,7 +322,9 @@ func TestGoogleAuthenticate(t *testing.T) {
 		{"goog", driver.MapHeaders{"x-wwz-path": g, "x-goog-api-key": "oc_sk_a", "x-opencode-session": "s"}, "oc_sk_a", "x-goog-api-key", 0},
 		{"bearer_first", driver.MapHeaders{"x-wwz-path": g, "authorization": "Bearer oc_sk_b", "x-goog-api-key": "oc_sk_a", "x-opencode-session": "s"}, "oc_sk_b", "bearer", 0},
 		{"no_session", driver.MapHeaders{"x-wwz-path": g, "x-goog-api-key": "oc_sk_a"}, "oc_sk_a", "x-goog-api-key", 1},
-		{"chat_route", driver.MapHeaders{"x-wwz-path": "/inference/go/openai/v1/chat/completions", "x-goog-api-key": "oc_sk_a"}, "", "none", 0},
+		// No credential and no session: the session is still listed
+		// (audit of 2026-11-15, report 504).
+		{"chat_route", driver.MapHeaders{"x-wwz-path": "/inference/go/openai/v1/chat/completions", "x-goog-api-key": "oc_sk_a"}, "", "none", 1},
 		{"query", driver.MapHeaders{"x-wwz-path": g, driver.QueryHeader: "key=oc_sk_a", "x-opencode-session": "s"}, "", "none", 0},
 	} {
 		cred := d.Authenticate(c.h)

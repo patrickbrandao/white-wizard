@@ -722,6 +722,7 @@ Inventário do que o wwz faz sem ter conferido no provedor real ([ADR 0042](deci
   - preço e catálogo: a combinação de `overrides` e `multipliers`; o que conta como "contexto"; o 400 de modelo fora do catálogo da base; a recusa pelo limite do catálogo, e não pelo maior dos dois;
   - Console: todas as formas e os tempos.
 - Responses: a ordem modelo × corpo (o wwz valida o corpo antes); `response.incomplete` em stream; erros no meio do stream; a validação zod só dos campos testados; métricas com endpoint `chat`.
+- Sem chave e sem `x-opencode-session` (auditoria de 2026-11-15, relatório 504): o wwz responde a recusa de sessão do passo 1 da "Ordem de validação" (400 `MissingSessionID`), com `server.auth: none` e com autenticação, como faz com chave e sem sessão; a fixture `shape/error_nokey.json` foi gravada com sessão, então o real com as duas faltas juntas (se recusa a sessão antes da credencial ausente, status e texto) não foi conferido. Gravar em `testdata/real/opencode/shape/` sem `authorization` e sem sessão (a recusa não cobra).
 
 **Gemini**
 - 429 `RESOURCE_EXHAUSTED` com os detalhes de quota e `retry`; 500, 503 e 504; chave expirada; conta suspensa; bloqueio geográfico; erro no meio do stream; `promptFeedback`.

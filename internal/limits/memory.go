@@ -206,6 +206,41 @@ type entityRec struct {
 	spendWeek calWindow
 	freeDay   calWindow
 	esc       escRec // escalation record of the abuse ladder (Escalator)
+	// last is the wall time of the last write (prune by idleness), strikeExp
+	// the expiry of the newest strike (the TTL of strikes:{id} in Valkey) and
+	// dollarLim whether a dollar limit (spend_monthly_usd, quota_usd) was
+	// evaluated on the entity, which makes its spend in the period a mark.
+	last      time.Time
+	strikeExp time.Time
+	dollarLim bool
+}
+
+// pruneIdle is how long an unmarked entity lives without use (the 30 days of
+// ent in Valkey, lua/lib.lua ENT_TTL); entityCap the default cap of unmarked
+// entities; idleSweepEvery the interval of the idle sweep.
+const (
+	pruneIdle      = 30 * 24 * time.Hour
+	entityCap      = 1_000_000
+	idleSweepEvery = time.Hour
+)
+
+// marked reports whether r must never be pruned at now: ban, a block until
+// one day after it ends (the ent TTL of Valkey), credits, a tier, a request
+// in flight, live strikes or escalation, or spend in the current period
+// counted against a dollar limit.
+func (r *entityRec) marked(now time.Time) bool {
+	switch {
+	case r.ban != nil, r.credits != nil, r.tier != "", r.conc > 0:
+		return true
+	case r.block != nil && (r.block.until.IsZero() || now.Before(r.block.until.Add(24*time.Hour))):
+		return true
+	case now.Before(r.esc.exp), now.Before(r.strikeExp):
+		return true
+	case !r.dollarLim:
+		return false
+	}
+	wk := weekStart(now)
+	return r.spend.at(now) != 0 || r.qmonth.at(now) != 0 || r.qweek.at(wk) != 0 || r.q5h.sum(now, 5*time.Hour) != 0
 }
 
 // calWindow accumulates within a calendar period (UTC day or week) that
@@ -252,6 +287,14 @@ type Memory struct {
 	respMax  int
 	ccOnce   sync.Once
 	cc       *ccMem // Gemini cachedContents (cachedcontents.go)
+	// entMax caps the unmarked entities (0 = entityCap; tests lower it),
+	// entSweep is the len(ents) above which the next cap sweep runs, idleAt
+	// the wall time of the last idle sweep and wall the wall clock (nil =
+	// time.Now; tests replace it).
+	entMax   int
+	entSweep int
+	idleAt   time.Time
+	wall     func() time.Time
 }
 
 type attempt struct {
@@ -268,12 +311,64 @@ func (m *Memory) Kind() string { return "memory" }
 func (m *Memory) Close() error { return nil }
 
 func (m *Memory) rec(e Entity) *entityRec {
+	now := m.now()
 	r, ok := m.ents[e]
 	if !ok {
-		r = &entityRec{entity: e, since: time.Now()}
+		r = &entityRec{entity: e, since: now}
 		m.ents[e] = r
 	}
+	r.last = now
 	return r
+}
+
+func (m *Memory) now() time.Time {
+	if m.wall != nil {
+		return m.wall()
+	}
+	return time.Now()
+}
+
+// prune drops unmarked entities, under m.mu and only at the end of an
+// operation (no record of it is still in use). Every idleSweepEvery it drops
+// those unused for pruneIdle; once len(ents) passes the sweep threshold it
+// also evicts the least recently used unmarked entities down to half the
+// cap and sets the next threshold half a cap above the size left, so the
+// unmarked entities never pass the cap and each sweep is paid by the
+// entities created since the last one (amortized O(log n) per creation).
+func (m *Memory) prune() {
+	now := m.now()
+	capN := m.entMax
+	if capN <= 0 {
+		capN = entityCap
+	}
+	full := len(m.ents) > max(m.entSweep, capN)
+	if !full && now.Sub(m.idleAt) < idleSweepEvery {
+		return
+	}
+	m.idleAt = now
+	var lru []*entityRec
+	for e, r := range m.ents {
+		if r.marked(now) {
+			continue
+		}
+		if now.Sub(r.last) >= pruneIdle {
+			delete(m.ents, e)
+			continue
+		}
+		if full {
+			lru = append(lru, r)
+		}
+	}
+	if !full {
+		return
+	}
+	if keep := capN / 2; len(lru) > keep {
+		slices.SortFunc(lru, func(a, b *entityRec) int { return a.last.Compare(b.last) })
+		for _, r := range lru[:len(lru)-keep] {
+			delete(m.ents, r.entity)
+		}
+	}
+	m.entSweep = len(m.ents) + capN - capN/2
 }
 
 // view is the panel state of r at now: ban > unexpired block > negative
@@ -351,6 +446,7 @@ func resolveWindow(subs []Subject, now time.Time) []Subject {
 func (m *Memory) Check(_ context.Context, req CheckRequest) (Decision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	now := req.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -627,6 +723,9 @@ func (m *Memory) check(req CheckRequest, now time.Time) Decision {
 			undo = append(undo, unadd(&r.tpd, reserve))
 		}
 		// spend / credits / quota
+		if l.SpendMonthlyUSD > 0 || (l.QuotaUSD != nil && l.QuotaUSD.MonthlyUSD > 0) {
+			r.dollarLim = true
+		}
 		if l.SpendMonthlyUSD > 0 {
 			cur := r.spend.add(now, 0)
 			if cur >= l.SpendMonthlyUSD {
@@ -742,6 +841,7 @@ type entUsage struct {
 func (m *Memory) finish(req FinishRequest, now time.Time) []entUsage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	if req.Denial != nil {
 		m.pushEvent(req.event(now))
 		return nil
@@ -809,7 +909,8 @@ func (m *Memory) finish(req FinishRequest, now time.Time) []entUsage {
 func (m *Memory) Block(_ context.Context, e Entity, reason string, d time.Duration, by string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
+	defer m.prune()
+	now := m.now()
 	k := &mark{reason: reason, by: by, since: now}
 	if d > 0 {
 		k.until = now.Add(d)
@@ -829,6 +930,7 @@ func (m *Memory) Unblock(_ context.Context, e Entity) error {
 	now := time.Now()
 	active := r.block.activeAt(now)
 	r.block = nil
+	r.last = m.now()
 	if active {
 		m.pushEvent(Event{Time: now, Type: "unblock", Entity: &e})
 	}
@@ -838,6 +940,7 @@ func (m *Memory) Unblock(_ context.Context, e Entity) error {
 func (m *Memory) Ban(_ context.Context, e Entity, reason, by string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	now := time.Now()
 	m.rec(e).ban = &mark{reason: reason, by: by, since: now}
 	m.pushEvent(Event{Time: now, Type: "ban", Entity: &e, Fields: map[string]any{"reason": reason, "by": by}})
@@ -852,6 +955,7 @@ func (m *Memory) Unban(_ context.Context, e Entity) error {
 		return nil
 	}
 	r.ban = nil
+	r.last = m.now()
 	m.pushEvent(Event{Time: time.Now(), Type: "unban", Entity: &e})
 	return nil
 }
@@ -860,8 +964,9 @@ func (m *Memory) Unban(_ context.Context, e Entity) error {
 func (m *Memory) Escalate(_ context.Context, e Entity, escalated bool, ttl time.Duration) (Escalation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	r := m.rec(e)
-	now := time.Now()
+	now := m.now()
 	if !now.Before(r.esc.exp) {
 		r.esc = escRec{}
 	}
@@ -876,8 +981,9 @@ func (m *Memory) Escalate(_ context.Context, e Entity, escalated bool, ttl time.
 func (m *Memory) Strike(_ context.Context, e Entity, reason string, ttl time.Duration) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	r := m.rec(e)
-	now := time.Now()
+	now := m.now()
 	cut := now.Add(-ttl)
 	kept := r.strikes[:0]
 	for _, t := range r.strikes {
@@ -886,6 +992,7 @@ func (m *Memory) Strike(_ context.Context, e Entity, reason string, ttl time.Dur
 		}
 	}
 	r.strikes = append(kept, now)
+	r.strikeExp = now.Add(ttl)
 	m.pushEvent(Event{Time: now, Type: "strike", Entity: &e, Fields: map[string]any{"reason": reason, "strikes": len(r.strikes)}})
 	return len(r.strikes), nil
 }
@@ -981,6 +1088,7 @@ func (m *Memory) Attempts(_ context.Context, conversation, step string, ttl time
 func (m *Memory) SetCredits(_ context.Context, e Entity, usd float64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	v := usd
 	m.rec(e).credits = &v
 	return nil
@@ -993,6 +1101,7 @@ func (m *Memory) AddCredits(_ context.Context, e Entity, usd float64) (EntitySta
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.prune()
 	r := m.rec(e)
 	add := micro(usd)
 	if r.credits == nil {
@@ -1012,6 +1121,7 @@ func (m *Memory) Reset(_ context.Context) error {
 	m.ents = map[Entity]*entityRec{}
 	m.attempts = map[string]attempt{}
 	m.attSweep = 0
+	m.entSweep, m.idleAt = 0, time.Time{}
 	m.events = nil
 	m.pcache().reset()
 	m.responses().reset()

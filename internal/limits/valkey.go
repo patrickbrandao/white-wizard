@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -297,8 +296,7 @@ func escapeID(id string) string {
 		out = b.String()
 	}
 	if len(out) > maxEscapedID {
-		sum := sha256.Sum256([]byte(id))
-		return "~" + hex.EncodeToString(sum[:])[:32]
+		return idHash(id)
 	}
 	return out
 }

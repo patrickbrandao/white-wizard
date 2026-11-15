@@ -1297,7 +1297,7 @@ func (e *Engine) subjects(cfg *config.Config, drv driver.Driver, key *config.Key
 		case "deployment":
 			id, l, window = deploymentSubject(drv, eff, model, dep)
 		case "ip":
-			id = req.ClientIP
+			id = limits.CapEntityID(req.ClientIP)
 		case "key":
 			id, l = eff.Key.ID, eff.Key.Limits
 		case "account":
@@ -1314,6 +1314,9 @@ func (e *Engine) subjects(cfg *config.Config, drv driver.Driver, key *config.Key
 			if id == "" {
 				id = req.Header("x-opencode-session")
 			}
+			// The id comes from the client: above 200 bytes it is capped
+			// (spec 012), so it never reaches the store whole.
+			id = limits.CapEntityID(id)
 		}
 		if id == "" {
 			continue

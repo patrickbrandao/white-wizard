@@ -5,10 +5,13 @@ package limits
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/patrickbrandao/white-wizard/internal/config"
 	"github.com/patrickbrandao/white-wizard/internal/core"
@@ -51,6 +54,32 @@ const (
 type Entity struct {
 	Kind EntityKind `json:"kind"`
 	ID   string     `json:"id"`
+}
+
+// MaxEntityID is the largest entity id taken from the client as it is
+// (spec 012); a longer one is replaced by CapEntityID.
+const MaxEntityID = 200
+
+// CapEntityID keeps an id of up to MaxEntityID bytes unchanged; a longer one
+// becomes its first bytes (cut on a UTF-8 boundary) + "~" + 32 hex of its
+// sha256, the hash of escapeID, at most MaxEntityID bytes in all. Stable:
+// the same id always maps to the same entity.
+func CapEntityID(id string) string {
+	if len(id) <= MaxEntityID {
+		return id
+	}
+	h := idHash(id)
+	cut := MaxEntityID - len(h)
+	for cut > 0 && !utf8.RuneStart(id[cut]) {
+		cut--
+	}
+	return id[:cut] + h
+}
+
+// idHash is "~" + the first 32 hex characters of sha256(id).
+func idHash(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return "~" + hex.EncodeToString(sum[:])[:32]
 }
 
 // Status of an entity.
@@ -521,7 +550,7 @@ func (m *Memory) ResetCounters(_ context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for e, r := range m.ents {
-		m.ents[e] = &entityRec{entity: r.entity, since: r.since, block: r.block, ban: r.ban, conc: r.conc, credits: r.credits, purchased: r.purchased, strikes: r.strikes, esc: r.esc, tier: r.tier}
+		m.ents[e] = &entityRec{entity: r.entity, since: r.since, block: r.block, ban: r.ban, conc: r.conc, credits: r.credits, purchased: r.purchased, strikes: r.strikes, esc: r.esc, tier: r.tier, last: r.last, strikeExp: r.strikeExp}
 	}
 	return nil
 }

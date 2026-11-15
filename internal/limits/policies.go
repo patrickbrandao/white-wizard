@@ -532,11 +532,11 @@ func (m *Memory) ResetEntity(_ context.Context, e Entity, counters, strikes bool
 		return nil
 	}
 	if counters {
-		r = &entityRec{entity: r.entity, since: r.since, block: r.block, ban: r.ban, credits: r.credits, purchased: r.purchased, strikes: r.strikes, esc: r.esc, tier: r.tier}
+		r = &entityRec{entity: r.entity, since: r.since, block: r.block, ban: r.ban, credits: r.credits, purchased: r.purchased, strikes: r.strikes, esc: r.esc, tier: r.tier, last: r.last, strikeExp: r.strikeExp}
 		m.ents[e] = r
 	}
 	if strikes {
-		r.strikes, r.esc = nil, escRec{}
+		r.strikes, r.esc, r.strikeExp = nil, escRec{}, time.Time{}
 	}
 	return nil
 }

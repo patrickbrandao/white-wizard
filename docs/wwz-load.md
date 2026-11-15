@@ -100,7 +100,7 @@ WWZ_ADMIN_TOKEN=tok wwz-load --target $B --concurrency 2 --duration 2s --admin $
 | `--fail-on-error-pct P` | `0` (desligado) | Código 3 se `errors / requests` passar de P % |
 | `--progress D` | `5s` | Linha de progresso no stderr; `0` desliga |
 
-**Códigos de saída:** `0` concluído (mesmo com erros de requisição); `1` falha de execução (arquivo de `--out`, cenário inválido, controlador inalcançável); `2` uso inválido; `3` `--fail-on-error-pct` estourado; `4` worker faltante no modo distribuído. `SIGINT`/`SIGTERM` param as partidas, esperam as requisições em voo até `--timeout` e emitem o relatório parcial com `"interrupted": true`.
+**Códigos de saída:** `0` concluído (mesmo com erros de requisição); `1` falha de execução (arquivo de `--out`, cenário inválido, controlador inalcançável); `2` uso inválido; `3` `--fail-on-error-pct` estourado; `4` worker faltante no modo distribuído. `SIGINT`/`SIGTERM` param as partidas, esperam as requisições em voo até `--timeout` e emitem o relatório parcial com `"interrupted": true`. Um segundo `SIGINT` (Ctrl-C de novo) encerra o processo na hora, sem relatório.
 
 ### Saída
 
@@ -194,7 +194,7 @@ Sem cenário, o wwz só gera tool calls com probabilidade: `--tool-prob P` é a 
 
 **Perfis.** `coder` (`read_file`, `write_file`, `edit_file`, `list_dir`, `search_code`, `run_command`), `pesquisa` (`web_search`, `fetch_url`, `read_file`), `chat` (sem ferramentas, só histórico crescente) e `mixed` (rodízio `coder`, `pesquisa`, `chat` pelo índice do agente). Cada perfil tem mensagem de sistema, primeira mensagem e continuações fixas; as ferramentas vão no dialeto do `--protocol`, sem `tool_choice`.
 
-**Ferramentas fora do processo.** Com `--tools-url`, as chamadas vão para `POST /v1/call` com o bearer de `$WWZ_TOOLS_TOKEN`. 504 vira resultado `timeout` e 404 vira `natural_error`; outro status, corpo inválido ou conexão recusada encerram a sessão com o motivo `tools_unavailable`, sem nova tentativa. `--tools-config tools.yaml` aplica latências e taxas de erro ao executor em processo (exclusiva com `--tools-url`).
+**Ferramentas fora do processo.** Com `--tools-url`, as chamadas vão para `POST /v1/call` com o bearer de `$WWZ_TOOLS_TOKEN`. 504 vira resultado `timeout` e 404 vira `natural_error`; outro status, corpo inválido, conexão recusada ou chamada sem resposta em `--timeout` + 5 s encerram a sessão com o motivo `tools_unavailable`, sem nova tentativa. `--tools-config tools.yaml` aplica latências e taxas de erro ao executor em processo (exclusiva com `--tools-url`).
 
 ```sh
 wwz-tools serve --listen 127.0.0.1:18612 &

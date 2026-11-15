@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,5 +61,45 @@ func TestBinarySIGINT(t *testing.T) {
 	var rep loadgen.Report
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil || !rep.Interrupted || rep.Total.Requests == 0 {
 		t.Fatalf("report %v: %s", err, out.String())
+	}
+}
+
+// TestBinarySecondSIGINT (report 508): with a call stuck after the first
+// SIGINT (a wwz-tools that never answers, --timeout 1h), the second SIGINT
+// ends the process at once.
+func TestBinarySecondSIGINT(t *testing.T) {
+	base := startWWZWith(t, agentsCfg)
+	tools, hits := hangingTools(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // G204: re-executes the test binary itself
+	cmd.Env = append(os.Environ(), "WWZ_LOAD_TEST_MAIN=1",
+		"WWZ_LOAD_TEST_ARGS=agents --target "+base+" --agents 1 --turns 1 --tools-url "+tools+
+			" --timeout 1h --tool-prob 100 --retries 0 --output json --progress 0")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-hits:
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("no tool call")
+	}
+	_ = cmd.Process.Signal(syscall.SIGINT)
+	select {
+	case err := <-done:
+		t.Fatalf("exited on the first SIGINT with the call stuck: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	_ = cmd.Process.Signal(syscall.SIGINT)
+	select {
+	case err := <-done:
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.Sys().(syscall.WaitStatus).Signal() != syscall.SIGINT {
+			t.Fatalf("exit after the second SIGINT: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("no exit after the second SIGINT")
 	}
 }

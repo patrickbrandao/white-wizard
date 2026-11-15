@@ -54,8 +54,10 @@ func RunID(seed int64) string {
 
 // Run plays the agents until each one ends its sessions (or Duration
 // elapses). ctx ending is the interruption: no new turn, retry or session
-// starts, the requests in flight end on their own (bounded by the client
-// timeout) and the open sessions count as interrupted.
+// starts, the requests and tool calls in flight end on their own (bounded
+// by the client timeout and, for Tools, by the runner's own ceiling, such
+// as the Client.Timeout of Remote) and the open sessions count as
+// interrupted.
 func Run(ctx context.Context, c *loadgen.Client, cfg Config) (*Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err

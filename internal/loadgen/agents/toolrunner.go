@@ -75,7 +75,9 @@ type Remote struct {
 	// URL is the base URL of the server.
 	URL string
 	// Token is the bearer ($WWZ_TOOLS_TOKEN); "" sends none.
-	Token  string
+	Token string
+	// Client sends the calls. Run does not cancel them on the interruption,
+	// so its Timeout must bound one call (wwz-load agents: --timeout + 5s).
 	Client *http.Client
 }
 

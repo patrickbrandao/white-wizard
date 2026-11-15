@@ -222,12 +222,19 @@ func (o *agentsOptions) validateCounts() error {
 	return nil
 }
 
+// toolsTimeoutMargin is added to --timeout as the ceiling of one call to
+// --tools-url (a seam for tests): the calls are not canceled by the
+// interruption (spec 015), so a server that never answers must not hold
+// the run forever.
+var toolsTimeoutMargin = 5 * time.Second
+
 // toolRunner builds the in-process executor or the wwz-tools client.
 func (o *agentsOptions) toolRunner() (agents.ToolRunner, string, error) {
 	if o.toolsURL != "" {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.MaxIdleConnsPerHost = o.agents
-		return agents.Remote{URL: o.toolsURL, Token: o.toolsToken, Client: &http.Client{Transport: tr}}, o.toolsURL, nil
+		hc := &http.Client{Transport: tr, Timeout: o.timeout + toolsTimeoutMargin}
+		return agents.Remote{URL: o.toolsURL, Token: o.toolsToken, Client: hc}, o.toolsURL, nil
 	}
 	cfg := tools.DefaultConfig()
 	if o.toolsConfig != "" {

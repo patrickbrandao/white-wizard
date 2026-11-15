@@ -271,6 +271,10 @@ type PolicyApplier struct {
 	// Apply validates and swaps a configuration (admin.Server.Apply); it
 	// runs Override and, on success, Committed.
 	Apply func(*config.Config) error
+	// Update, when set (admin.Server.Update), replaces Current + Apply when
+	// Offer swaps the configuration: it reads, clones and applies under the
+	// lock of POST /admin/config, so a concurrent patch is never lost.
+	Update func(func(*config.Config) (*config.Config, error)) error
 	// OnVersion receives the version of every policy set applied
 	// (wwz_policies_version).
 	OnVersion func(int64)
@@ -407,9 +411,13 @@ func (a *PolicyApplier) Offer(p Policies, err error) {
 	prev := a.want
 	a.want = &p
 	a.mu.Unlock()
-	c, err := cloneConfig(a.Current())
-	if err == nil {
-		err = a.Apply(c)
+	if a.Update != nil {
+		err = a.Update(cloneConfig)
+	} else {
+		var c *config.Config
+		if c, err = cloneConfig(a.Current()); err == nil {
+			err = a.Apply(c)
+		}
 	}
 	a.mu.Lock()
 	ok := err == nil && a.cur != nil && a.cur.Version == p.Version

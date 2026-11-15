@@ -47,6 +47,20 @@ func (s *Server) Apply(c *config.Config) error {
 	return s.applyLocked(c)
 }
 
+// Update builds a configuration from the effective one and applies it under
+// the lock of Patch, so a concurrent patch is never lost: fn receives the
+// configuration in effect at that moment and must not modify it (clone
+// first). On an fn or validation error nothing changes.
+func (s *Server) Update(fn func(cur *config.Config) (*config.Config, error)) error {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	c, err := fn(s.eng.Config())
+	if err != nil {
+		return err
+	}
+	return s.applyLocked(c)
+}
+
 func (s *Server) applyLocked(c *config.Config) error {
 	if c == nil {
 		return errors.New("config: nil configuration")

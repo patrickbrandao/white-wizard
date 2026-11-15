@@ -468,7 +468,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, read
 	}
 	adm.OnReload(func(c *config.Config) { loadScenarios(reg, c, log) })
 	adm.OnReload(pol.Committed)
-	pol.Current, pol.Apply = adm.Config, adm.Apply
+	pol.Current, pol.Apply, pol.Update = adm.Config, adm.Apply, adm.Update
 	watchPolicies(ctx, store, pol, log)
 
 	srv, err := newServer(eng, server.Options{Logger: log})

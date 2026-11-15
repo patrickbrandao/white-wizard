@@ -754,15 +754,12 @@ func Break(s *Schema, valid []byte, kind string, r *generate.RNG) []byte {
 	case MisMissingRequired:
 		if s != nil && len(s.Required) > 0 {
 			delete(m, s.Required[r.IntN(len(s.Required))])
-		} else {
-			for k := range m {
-				delete(m, k)
-				break
-			}
+		} else if k, ok := pickKey(m, r); ok {
+			delete(m, k)
 		}
 	case MisWrongType:
-		for k, v := range m {
-			switch v.(type) {
+		if k, ok := pickKey(m, r); ok {
+			switch m[k].(type) {
 			case string:
 				m[k] = 12345
 			case float64, int64, int:
@@ -772,29 +769,41 @@ func Break(s *Schema, valid []byte, kind string, r *generate.RNG) []byte {
 			default:
 				m[k] = "wrong"
 			}
-			break
 		}
 	case MisExtraProperty:
 		m["unexpected_"+words[r.IntN(len(words))]] = r.IntN(1000)
 	case MisEnumMismatch:
-		done := false
+		var candidates []string
 		if s != nil {
 			for k, p := range s.Properties {
 				// A null property, or a $ref to a null definition, is nil.
 				if p = p.resolve(); p != nil && len(p.Enum) > 0 {
-					m[k] = "not-in-enum"
-					done = true
-					break
+					candidates = append(candidates, k)
 				}
 			}
 		}
-		if !done {
-			for k := range m {
-				m[k] = "not-in-enum"
-				break
-			}
+		if len(candidates) > 0 {
+			sort.Strings(candidates)
+			m[candidates[r.IntN(len(candidates))]] = "not-in-enum"
+		} else if k, ok := pickKey(m, r); ok {
+			m[k] = "not-in-enum"
 		}
 	}
 	out, _ := json.Marshal(m)
 	return out
+}
+
+// pickKey draws one key of m with r over the sorted keys, so the same seed
+// picks the same key whatever the map iteration order (spec 011); ok is false
+// for an empty map.
+func pickKey(m map[string]any, r *generate.RNG) (string, bool) {
+	if len(m) == 0 {
+		return "", false
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys[r.IntN(len(keys))], true
 }

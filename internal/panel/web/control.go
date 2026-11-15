@@ -19,7 +19,7 @@ import (
 // Screens of task 053: Limites, Erros, Cenários and Configuração.
 
 // entityKinds are the kinds offered by the forms.
-var entityKinds = []string{"key", "ip", "user", "account", "project"}
+var entityKinds = []string{"key", "ip", "user", "account", "project", "deployment"}
 
 // badInput is a 400 of the form (message shown in the page).
 func badInput(msg string) error {

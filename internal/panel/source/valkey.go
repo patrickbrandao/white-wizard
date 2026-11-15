@@ -477,6 +477,35 @@ func slide(m map[string]string, now, span, width int64) (sum float64, oldest int
 	return sum, oldest
 }
 
+// calendarWeek sums the qwk hour buckets of the UTC week (since Monday
+// 00:00), as the check script and limits.Valkey.Get read them: the week of
+// now or, when a bucket is newer (a finish with a later clock), the week of
+// the newest bucket. It returns the sum (negative is 0), the week start and
+// whether any bucket of that week exists.
+func calendarWeek(m map[string]string, now int64) (sum float64, wk int64, live bool) {
+	newest := now
+	for f := range m {
+		if s, err := strconv.ParseInt(f, 10, 64); err == nil && s > newest {
+			newest = s
+		}
+	}
+	wk = weekStart(time.UnixMilli(newest)).UnixMilli()
+	for f, val := range m {
+		if s, err := strconv.ParseInt(f, 10, 64); err == nil && s >= wk {
+			sum += atof(val)
+			live = true
+		}
+	}
+	return max(sum, 0), wk, live
+}
+
+// weekStart is Monday 00:00 UTC of the week of t.
+func weekStart(t time.Time) time.Time {
+	t = t.UTC()
+	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+}
+
 func countState(name, window string, limit, used float64, reset time.Time) LimitState {
 	return LimitState{Name: name, Window: window, Limit: limit, Used: used, Remaining: max(0, limit-used), Reset: reset}
 }
@@ -567,24 +596,21 @@ func liveLimits(tb, win, q5h, qwk map[string]string, conc int64, lim config.Limi
 		monthly("spend_monthly", "spend", lim.SpendMonthlyUSD)
 	}
 	if q := lim.QuotaUSD; q != nil && q.MonthlyUSD > 0 {
-		for _, s := range []struct {
-			name, window string
-			pct          float64
-			m            map[string]string
-			span, width  int64
-		}{
-			{"quota_5h", "5h", q.Rolling5hPct, q5h, 5 * hourMS, minuteMS},
-			{"quota_weekly", "week", q.WeeklyPct, qwk, 7 * dayMS, hourMS},
-		} {
-			if s.pct <= 0 {
-				continue
-			}
-			sum, oldest := slide(s.m, now, s.span, s.width)
+		if q.Rolling5hPct > 0 {
+			sum, oldest := slide(q5h, now, 5*hourMS, minuteMS)
 			reset := time.Time{}
 			if oldest >= 0 {
-				reset = at(oldest + s.span)
+				reset = at(oldest + 5*hourMS)
 			}
-			out = append(out, countState(s.name, s.window, q.MonthlyUSD*s.pct/100, sum/1e6, reset))
+			out = append(out, countState("quota_5h", "5h", q.MonthlyUSD*q.Rolling5hPct/100, sum/1e6, reset))
+		}
+		if q.WeeklyPct > 0 {
+			sum, wk, live := calendarWeek(qwk, now)
+			reset := time.Time{}
+			if live {
+				reset = at(wk + 7*dayMS)
+			}
+			out = append(out, countState("quota_weekly", "week", q.MonthlyUSD*q.WeeklyPct/100, sum/1e6, reset))
 		}
 		monthly("quota_monthly", "qmo", q.MonthlyUSD)
 	}

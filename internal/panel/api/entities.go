@@ -22,6 +22,7 @@ import (
 var (
 	entityKinds = []string{
 		string(limits.KindIP), string(limits.KindKey), string(limits.KindUser), string(limits.KindAccount), string(limits.KindProject),
+		string(limits.KindDeployment),
 	}
 	entityStatuses = []string{
 		string(limits.StatusActive), string(limits.StatusLimited), string(limits.StatusSuspended), string(limits.StatusBanned),

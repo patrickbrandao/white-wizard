@@ -411,6 +411,44 @@ func TestLimitsFromStore(t *testing.T) {
 	}
 }
 
+// quota_weekly is the UTC calendar week (Monday 00:00), as the check script
+// and limits.Valkey.Get read qwk, not a 7-day sliding window.
+func TestLiveLimitsQuotaWeekly(t *testing.T) {
+	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC) // Tuesday
+	monday := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	s := func(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
+	lim := config.Limits{QuotaUSD: &config.QuotaUSD{MonthlyUSD: 100, WeeklyPct: 10}}
+	weekly := func(qwk map[string]string, now time.Time) LimitState {
+		t.Helper()
+		for _, st := range liveLimits(nil, nil, nil, qwk, 0, lim, now) {
+			if st.Name == "quota_weekly" {
+				return st
+			}
+		}
+		t.Fatal("quota_weekly ausente")
+		return LimitState{}
+	}
+	qwk := map[string]string{
+		s(monday.Add(3 * time.Hour)):   "2000000", // this Monday
+		s(monday.Add(-2 * time.Hour)):  "5000000", // last Sunday, inside 7 d
+		s(monday.Add(-72 * time.Hour)): "7000000", // last Friday
+	}
+	st := weekly(qwk, now)
+	if st.Used != 2 || st.Limit != 10 || st.Window != "week" || !st.Reset.Equal(monday.AddDate(0, 0, 7)) {
+		t.Errorf("quota_weekly = %+v", st)
+	}
+	// Only last week's buckets: nothing used, no reset.
+	if st := weekly(map[string]string{s(monday.Add(-2 * time.Hour)): "5000000"}, now); st.Used != 0 || !st.Reset.IsZero() {
+		t.Errorf("semana passada = %+v", st)
+	}
+	// A bucket newer than now (finish with a later clock) moves the week forward.
+	next := monday.AddDate(0, 0, 7)
+	qwk[s(next.Add(time.Hour))] = "1000000"
+	if st := weekly(qwk, next.Add(-time.Minute)); st.Used != 1 || !st.Reset.Equal(next.AddDate(0, 0, 7)) {
+		t.Errorf("semana do balde mais novo = %+v", st)
+	}
+}
+
 func TestLiveLimitsUnit(t *testing.T) {
 	now := time.UnixMilli(1_700_000_000_000)
 	nowMS := now.UnixMilli()

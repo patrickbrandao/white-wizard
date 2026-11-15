@@ -210,7 +210,7 @@ func (w *Web) blocks(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) renderBlocks(rw http.ResponseWriter, r *http.Request, f url.Values, v view, status int) {
 	v.Live = withQuery("/blocks", f)
 	d := blocksData{
-		Filter: f, ActURL: withQuery("/blocks/act", f), Kinds: []string{"key", "ip", "user", "account", "project"}, Actions: blockActions,
+		Filter: f, ActURL: withQuery("/blocks/act", f), Kinds: entityKinds, Actions: blockActions,
 	}
 	statuses := []string{f.Get("status")}
 	switch statuses[0] {

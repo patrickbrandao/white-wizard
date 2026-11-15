@@ -49,6 +49,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- **TLS no data plane com reset e detector de desconexão** (auditoria de 2026-11-15, relatório 498; ADR 0077 item 25). Sob TLS, `connection_reset`/`stream_reset` enviam RST pelo socket cru e o detector de cliente desconectado observa o socket, contando FIN, RST ou um registro de alerta TLS (`close_notify`) como cliente que saiu.
 - **Stream com cliente que para de ler libera a vaga** (auditoria de 2026-11-15, relatório 497; ADR 0077 item 24). Cada escrita de um chunk do stream tem 30 s para avançar (nunca além de `server.write_timeout`); ao estourar, o cliente é tratado como `client_gone`, com `Finish` e vaga liberada.
 - **`gateway_timeout` espera o padrão de 30 s** (auditoria de 2026-11-15, relatório 499; specs 003 e 009). Sem `timeout_delay` no perfil, o 504 sai depois de 30 s (ou quando o cliente desiste), como dizem as specs; quem dependia do 504 imediato precisa de `timeout_delay` explícito.
 - **Relatório de resiliência guarda testes novos com a tabela cheia** (auditoria de 2026-11-15, relatório 490; ADR 0077 item 23, spec 017). Até 10 000 testes por instância; um `X-Test-Id` novo expulsa o observado há mais tempo, um id acima de 200 bytes vira prefixo + `~` + hash, `resilience.track: false` não grava nada e a listagem copia os relatórios sob o lock.

@@ -412,17 +412,28 @@ func (w *fastWriter) Fault(f core.TransportFault) bool {
 }
 
 // closeConn drops the connection: the streamed one, else the request's.
+// Under TLS the raw socket is closed, without close_notify, so the reset
+// reaches the client as it does in plain TCP.
 func (w *fastWriter) closeConn() {
 	c := w.conn
 	if c == nil {
 		c = w.ctx.Conn()
 	}
 	if c != nil {
+		c = rawConn(c)
 		if tc, ok := c.(*net.TCPConn); ok {
 			_ = tc.SetLinger(0) // RST instead of FIN
 		}
 		_ = c.Close()
 	}
+}
+
+// rawConn is the connection under a TLS one (*tls.Conn), else c.
+func rawConn(c net.Conn) net.Conn {
+	if nc, ok := c.(interface{ NetConn() net.Conn }); ok {
+		return nc.NetConn()
+	}
+	return c
 }
 
 // Stream switches to streaming mode: fn runs in its own goroutine, the
@@ -481,6 +492,9 @@ func (w *fastWriter) startStreaming(conn net.Conn) {
 	w.mu.Lock()
 	w.streaming = true
 	w.conn = conn
+	if w.writeTimeout > 0 {
+		w.writeLimit = time.Now().Add(w.writeTimeout)
+	}
 	w.pend = make([]byte, chunkHead, 1024)
 	w.wake = make(chan struct{}, 1)
 	w.mu.Unlock()
@@ -492,8 +506,5 @@ func (w *fastWriter) endStream() {
 	_ = w.flushLocked()
 	w.ended = true
 	w.signal()
-	if w.writeTimeout > 0 {
-		w.writeLimit = time.Now().Add(w.writeTimeout)
-	}
 	w.mu.Unlock()
 }

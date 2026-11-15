@@ -4,6 +4,8 @@
 #                    em white-wizard_<versão>_<os>_<arch>.tar.gz + SHA256SUMS no GitHub
 #                    Releases, com o corpo tirado da seção da versão no CHANGELOG.md.
 # Imagens em docker.io/tmsoftbrasil (ADR 0075); ensaio local: make release-dryrun.
+# Nada é publicado sem o job `test` verde: o quick.yml (workflow_call) com vet e
+# test de todos os pacotes; `images` depende dele e `release` depende de `images`.
 # DOCKERHUB_USERNAME/DOCKERHUB_TOKEN são secrets configurados pelo humano
 # (conta tmsoftbrasil e um token de acesso pessoal dela).
 name: release
@@ -26,8 +28,15 @@ env:
   PLATFORMS: linux/amd64,linux/arm64
 
 jobs:
+  test:
+    name: testes (quick)
+    uses: ./.github/workflows/quick.yml
+    with:
+      all_packages: true
+
   images:
     name: imagem ${{ matrix.image }}
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

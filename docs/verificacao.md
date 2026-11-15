@@ -13,7 +13,7 @@ Todo nível imprime no fim um resumo com ✓, ✗ ou `pulado (motivo)` e o tempo
 
 ## verify-quick
 
-Olha só o que mudou desde `git merge-base HEAD main` (commits da branch, alterações no working tree e arquivos novos). A base muda com `VERIFY_BASE` (o CI usa `origin/main`). Roda todos os passos, mesmo depois de uma falha.
+Olha só o que mudou desde `git merge-base HEAD main` (commits da branch, alterações no working tree e arquivos novos). A base muda com `VERIFY_BASE`. No CI (`.github/workflows/quick.yml`) ela é `origin/main` em PR e em push de outras branches; em push na `main` e de tag é o commit anterior ao push (`github.event.before`), já que ali o HEAD é o próprio `origin/main`; com esse commit zerado (ref nova, toda tag) ou desconhecido (force-push) o `verify` não acha a base e usa o escopo completo. O `release.yml` só publica imagens depois do job `test`, que chama o `quick.yml` com `vet` e `test` de todos os pacotes. Roda todos os passos, mesmo depois de uma falha.
 
 | Passo | O que faz |
 | --- | --- |

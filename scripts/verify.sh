@@ -640,6 +640,17 @@ selftest_scope() {
 	selftest_check "scope: dependente (cmd/wwz) entra" grep -qx "$m/cmd/wwz" <<<"$out"
 	selftest_check "scope: internal/latency fica de fora" not grep -qx "$m/internal/latency" <<<"$out"
 	selftest_check "scope: sem alterações, nenhum pacote" [ -z "$(affected_packages "")" ]
+
+	# Base do CI em push na main e em tag (github.event.before, specs/018): SHA
+	# zerado (ref nova) e SHA desconhecido (force-push) caem no escopo completo.
+	local all base res
+	all="$(git ls-files)"
+	for base in 0000000000000000000000000000000000000000 1234567890abcdef1234567890abcdef12345678; do
+		res="$(BASE_REF="$base"; compute_scope 2>/dev/null; printf '%s|%s' "$MERGE_BASE" "$CHANGED_FILES")"
+		selftest_check "scope: base ${base:0:7}… inexistente usa escopo completo" [ "$res" = "|$all" ]
+	done
+	res="$(BASE_REF="$(git rev-parse HEAD)"; compute_scope 2>/dev/null; printf '%s' "$MERGE_BASE")"
+	selftest_check "scope: base = SHA do HEAD resolve o merge-base" [ "$res" = "$(git rev-parse HEAD)" ]
 }
 
 # selftest_inputs_missing: sem testdata/real/ e sem examples/ os passos saem

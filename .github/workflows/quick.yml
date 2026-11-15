@@ -1,17 +1,25 @@
-# Verificação rápida em todo push e PR (specs/018, ADR 0008).
-# Durante o MVP não há remoto nem push (ADR 0018); validado localmente por
-# scripts/lint-workflows.sh (passo `workflows` do verify-full).
+# Verificação rápida em todo push e PR (specs/018, ADR 0008); também chamada
+# pelo release.yml (workflow_call) como portão antes de publicar imagens.
+# Validado localmente por scripts/lint-workflows.sh (passo `workflows` do verify-full).
 name: quick
 
 on:
   push:
   pull_request:
+  workflow_call:
+    inputs:
+      all_packages:
+        description: vet e test de todos os pacotes (./...), não só dos afetados
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: quick-${{ github.ref }}
+  # github.workflow separa a execução própria (quick) da chamada pelo release.yml,
+  # que roda no mesmo ref e não pode cancelar nem ser cancelada por ela.
+  group: quick-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -38,7 +46,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # O verify quick calcula o escopo com git merge-base HEAD origin/main.
+          # O verify quick calcula o escopo com git merge-base HEAD <base>.
           fetch-depth: 0
 
       - name: Garante origin/main
@@ -70,5 +78,10 @@ jobs:
 
       - name: make verify-quick
         env:
-          VERIFY_BASE: origin/main
-        run: make verify-quick
+          # PR e push de outras branches: base origin/main. Push na main e de tag: o
+          # HEAD já está em origin/main e o escopo sairia vazio, então a base é o
+          # commit anterior ao push (github.event.before); zerado (ref nova, toda tag)
+          # ou desconhecido (force-push) o verify não acha a base e usa o escopo completo.
+          VERIFY_BASE: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) && github.event.before || 'origin/main' }}
+          QUICK_ARGS: ${{ inputs.all_packages && './...' || '' }}
+        run: make verify-quick ARGS="$QUICK_ARGS"

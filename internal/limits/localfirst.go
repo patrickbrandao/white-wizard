@@ -22,7 +22,8 @@ func sha1Hex(s string) string {
 
 // localFirst keeps rps and rpm token buckets in memory, with cap/N and
 // rate/N (N = live instances), and folds their consumption into the global
-// buckets every interval with sync_local (spec 014, README 6).
+// buckets every interval with sync_local (spec 014, README 6). A unit whose
+// cap/N is below one token stays in Valkey.
 type localFirst struct {
 	v        *Valkey
 	interval time.Duration
@@ -80,6 +81,29 @@ func remoteLimits(l config.Limits) bool {
 		l.Mode == "after_n" || (l.Algorithm == "fixed_window" && l.RPM > 0)
 }
 
+// dropRPS forgets the local rps bucket of a unit Valkey now evaluates, so it
+// starts full again if N shrinks. Consumption not yet synced keeps the
+// current limits for sync_local to fold it; otherwise the limits go to zero
+// and sync_local leaves the global bucket to the check script.
+func (e *lfEnt) dropRPS(capacity, rate float64) {
+	e.rps = bucket{}
+	if e.usedRPS > 0 {
+		e.rpsCap, e.rpsRate = capacity, rate
+		return
+	}
+	e.rpsCap, e.rpsRate = 0, 0
+}
+
+// dropRPM is dropRPS for the rpm unit.
+func (e *lfEnt) dropRPM(capacity, rate float64) {
+	e.rpm = bucket{}
+	if e.usedRPM > 0 {
+		e.rpmCap, e.rpmRate = capacity, rate
+		return
+	}
+	e.rpmCap, e.rpmRate = 0, 0
+}
+
 type lfTake struct {
 	e        *lfEnt
 	rps, rpm bool
@@ -132,12 +156,17 @@ func (lf *localFirst) check(ctx context.Context, req CheckRequest, now time.Time
 		}
 		e.last = wall
 		t := lfTake{e: e}
-		if l.RPS > 0 {
+		burst := float64(l.Burst)
+		if burst <= 0 {
+			burst = float64(l.RPS)
+		}
+		// A share below one token (limit/N < 1) admits nothing on any
+		// instance: Valkey keeps the unit, as it does for Subject.Window.
+		if l.RPS > 0 && burst/n < 1 {
+			remote = true
+			e.dropRPS(burst, float64(l.RPS))
+		} else if l.RPS > 0 {
 			masks[i] |= 1
-			burst := float64(l.Burst)
-			if burst <= 0 {
-				burst = float64(l.RPS)
-			}
 			e.rpsCap, e.rpsRate = burst, float64(l.RPS)
 			e.rps.refill(now, burst/n, float64(l.RPS)/n)
 			ok, rem, reset := e.rps.take(1)
@@ -149,7 +178,10 @@ func (lf *localFirst) check(ctx context.Context, req CheckRequest, now time.Time
 			e.usedRPS++
 			t.rps = true
 		}
-		if l.RPM > 0 {
+		if l.RPM > 0 && float64(l.RPM)/n < 1 {
+			remote = true
+			e.dropRPM(float64(l.RPM), float64(l.RPM)/60)
+		} else if l.RPM > 0 {
 			masks[i] |= 2
 			e.rpmCap, e.rpmRate = float64(l.RPM), float64(l.RPM)/60
 			e.rpm.refill(now, float64(l.RPM)/n, float64(l.RPM)/60/n)

@@ -83,6 +83,10 @@ func TestLoginPage(t *testing.T) {
 	if r := e.do("GET", "/login?next=/blocks", nil, op); r.code != 303 || r.hdr.Get("Location") != "/blocks" {
 		t.Fatalf("login com sessão: %d %v", r.code, r.hdr)
 	}
+	// Browsers drop TAB before resolving: "/\t/evil" would become "//evil".
+	if r := e.do("GET", "/login?next=/%09/evil.example", nil, op); r.code != 303 || r.hdr.Get("Location") != "/" {
+		t.Fatalf("login com sessão e TAB no next: %d %v", r.code, r.hdr)
+	}
 	if r := e.do("POST", "/api/v1/logout", url.Values{"csrf": {op.csrf}}, op); r.code != 303 || r.hdr.Get("Location") != "/login" {
 		t.Fatalf("logout: %d %v", r.code, r.hdr)
 	}

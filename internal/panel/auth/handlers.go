@@ -24,10 +24,19 @@ type LoginRequest struct {
 }
 
 // SafeNext returns next when it is a relative path of the panel ("/..."
-// but not "//" or "/\"), otherwise "/".
+// but not "//" or "/\", no control byte, parsing with no scheme, host or
+// opaque part), otherwise "/". Control bytes are refused because browsers
+// drop TAB/LF/CR before resolving, so "/\t/evil" would become "//evil".
 func SafeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") ||
-		strings.ContainsAny(next, "\r\n") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+		return "/"
+	}
+	for i := 0; i < len(next); i++ {
+		if next[i] < 0x20 || next[i] == 0x7f {
+			return "/"
+		}
+	}
+	if u, err := url.Parse(next); err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" {
 		return "/"
 	}
 	return next

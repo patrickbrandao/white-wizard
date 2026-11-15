@@ -243,6 +243,12 @@ func TestOIDCLoginOperator(t *testing.T) {
 	if idp.discoveries != 1 {
 		t.Fatalf("discovery repetida: %d", idp.discoveries)
 	}
+
+	// next with TAB: the browser would read "/\t/evil" as "//evil".
+	rec = e.flow(idp, defaultTestClaims, "/\t/evil.test")
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("callback com TAB no next: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
 }
 
 func TestOIDCRoleMapping(t *testing.T) {

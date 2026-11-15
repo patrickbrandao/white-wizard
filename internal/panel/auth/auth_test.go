@@ -323,6 +323,7 @@ func TestLoginForm(t *testing.T) {
 	}{
 		{"sucesso", url.Values{"username": {"ana"}, "password": {"pw"}, "next": {"/usage?w=1h"}}, "/usage?w=1h"},
 		{"next externo", url.Values{"username": {"ana"}, "password": {"pw"}, "next": {"//evil.test"}}, "/"},
+		{"next com TAB", url.Values{"username": {"ana"}, "password": {"pw"}, "next": {"/\t/evil.test"}}, "/"},
 		{"senha errada", url.Values{"username": {"ana"}, "password": {"x"}}, "/login?error=1"},
 		{"campos vazios", url.Values{}, "/login?error=1"},
 	} {
@@ -700,6 +701,9 @@ func TestSmallHelpers(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"/usage": "/usage", "": "/", "usage": "/", "//evil": "/", "/\\evil": "/", "/a\r\nb": "/", "https://x": "/",
+		"/usage?x=1": "/usage?x=1", "/a/b#c": "/a/b#c",
+		"/\t/evil.com": "/", "/\t\\evil.com": "/", "\t//evil.com": "/", "/\x00x": "/", "/\x7f": "/", "/\x0b/evil.com": "/",
+		"/%zz": "/",
 	} {
 		if got := SafeNext(in); got != want {
 			t.Errorf("SafeNext(%q) = %q, want %q", in, got, want)
@@ -709,4 +713,28 @@ func TestSmallHelpers(t *testing.T) {
 	if _, err := randomToken(8); err == nil {
 		t.Fatal("randomToken sem erro")
 	}
+}
+
+// FuzzSafeNext: every accepted value parses as a host-less path and resolves
+// against the panel URL without changing host, even after the browser drops
+// TAB/LF/CR (WHATWG).
+func FuzzSafeNext(f *testing.F) {
+	for _, s := range []string{"/usage", "/\t/evil.com", "//evil", "/\\evil", "/a?b#c", "/%2f%2fevil", "/\x7f"} {
+		f.Add(s)
+	}
+	base, _ := url.Parse("https://painel.test/")
+	f.Fuzz(func(t *testing.T, in string) {
+		got := SafeNext(in)
+		if got != "/" && got != in {
+			t.Fatalf("SafeNext(%q) = %q", in, got)
+		}
+		stripped := strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(got)
+		u, err := url.Parse(stripped)
+		if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" {
+			t.Fatalf("SafeNext(%q) = %q: %v %+v", in, got, err, u)
+		}
+		if r := base.ResolveReference(u); r.Host != base.Host {
+			t.Fatalf("SafeNext(%q) = %q sai do host: %s", in, got, r)
+		}
+	})
 }

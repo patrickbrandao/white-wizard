@@ -230,10 +230,16 @@ type StepResult struct {
 	TargetRPS   float64
 	Concurrency int
 	// Start is the offset from the start of the measurement (after the
-	// warmup); Duration the time the step actually ran.
+	// warmup); Duration the time the step actually ran. In ModeConcurrency
+	// the total's Duration is the window of the rates instead: the busy time
+	// of the measured units divided by Workers (spec 015, "Medidas").
 	Start    time.Duration
 	Duration time.Duration
-	Stats    *Stats
+	// Workers is the number of closed-loop workers that ran at least one
+	// measured unit (0 in the open-loop modes); the distributed merge weights
+	// Duration by it.
+	Workers int
+	Stats   *Stats
 }
 
 // RunResult is the outcome of Run.
@@ -392,6 +398,10 @@ type runner struct {
 	errors    atomic.Int64
 	dropped   atomic.Int64
 	inflight  atomic.Int64
+	// closed loop: busy time (ns) of the measured units and the workers that
+	// ran at least one; busy ÷ active is the window of the rates.
+	busy   atomic.Int64
+	active atomic.Int64
 
 	// open loop
 	jobs  chan job
@@ -658,6 +668,14 @@ func (r *runner) closedLoop() {
 		go func() {
 			defer wg.Done()
 			rec := &Recorder{r: r, sh: r.shards[w%len(r.shards)]}
+			var busy time.Duration
+			ran := false
+			defer func() {
+				if ran {
+					r.busy.Add(int64(busy))
+					r.active.Add(1)
+				}
+			}()
 			for !r.stopped() {
 				now := time.Now()
 				warm := now.Before(r.measStart)
@@ -672,6 +690,10 @@ func (r *runner) closedLoop() {
 				r.inflight.Add(1)
 				r.unit(r.uctx, r.next.Add(1)-1, rec)
 				r.inflight.Add(-1)
+				if !warm {
+					busy += time.Since(now)
+					ran = true
+				}
 			}
 		}()
 	}
@@ -715,6 +737,15 @@ func (r *runner) result() *RunResult {
 	measured := max(stopAt.Sub(r.measStart), 0)
 	res := &RunResult{Started: r.start, Finished: time.Now(), Interrupted: interrupted}
 	total := StepResult{Stats: NewStats(), Duration: measured}
+	if n := r.active.Load(); r.cfg.Mode == ModeConcurrency {
+		// Closed loop: the units in flight when the plan stopped are counted,
+		// so the window of the rates covers them: the mean busy time of the
+		// workers that ran a measured unit (0 when none did).
+		total.Duration, total.Workers = 0, int(n)
+		if n > 0 {
+			total.Duration = time.Duration(r.busy.Load() / n)
+		}
+	}
 	for i, st := range r.steps {
 		if i > 0 && st.start >= measured {
 			break // never started (interrupted or stopped sweep)

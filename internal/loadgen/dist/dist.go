@@ -239,7 +239,9 @@ type WorkerReport struct {
 // Merge aggregates the runs of the workers: counters summed, histograms
 // merged step by step (same index), target rates and concurrency summed,
 // the earliest start and offset, the latest finish and the longest
-// duration; interrupted if any was.
+// duration (in the closed loop, the window of the rates: the mean of the
+// workers' windows weighted by their active workers, spec 015); interrupted
+// if any was.
 func Merge(runs []*loadgen.RunResult) *loadgen.RunResult {
 	out := &loadgen.RunResult{Total: loadgen.StepResult{Stats: loadgen.NewStats()}}
 	steps := map[int]*loadgen.StepResult{}
@@ -278,6 +280,13 @@ func mergeStep(dst *loadgen.StepResult, src loadgen.StepResult, first bool) {
 	if first || src.Start < dst.Start {
 		dst.Start = src.Start
 	}
-	dst.Duration = max(dst.Duration, src.Duration)
+	if n := dst.Workers + src.Workers; n > 0 {
+		// Closed loop: each Duration is busy ÷ Workers, so the merged window
+		// is the total busy time over the total active workers.
+		dst.Duration = (dst.Duration*time.Duration(dst.Workers) + src.Duration*time.Duration(src.Workers)) / time.Duration(n)
+		dst.Workers = n
+	} else {
+		dst.Duration = max(dst.Duration, src.Duration)
+	}
 	dst.Stats.Merge(src.Stats)
 }

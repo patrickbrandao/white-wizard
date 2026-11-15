@@ -81,7 +81,10 @@ func TestRunConcurrency(t *testing.T) {
 	if s.Requests < 40 || s.Requests > 84 || s.ScheduleLag.Count() != 0 {
 		t.Fatalf("%d requests, %d lags", s.Requests, s.ScheduleLag.Count())
 	}
-	if !within(res.Total.Duration.Seconds(), 0.2, 0.05) {
+	// The closed-loop window is the mean busy time of the workers: every
+	// worker runs whole units until the plan ends, so it lies in
+	// [D, D + one unit) (10 ms here), plus 5 % for the sleep overshoot.
+	if d := res.Total.Duration.Seconds(); d < 0.2*0.95 || d > 0.21+0.2*0.05 {
 		t.Errorf("duration %v", res.Total.Duration)
 	}
 }

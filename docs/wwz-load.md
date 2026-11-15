@@ -170,7 +170,7 @@ jq -c '{req:.total.requests, inst:.instances|{expected,reported,missing}}' tmp/d
 - **Divisão:** `rps`, extremos do `ramp` e taxas do `sweep` divididos igualmente; `concurrency` e `requests` inteiros, com o resto nos menores índices (menores que `--instances` dão código 2).
 - **Início:** todos começam em `start_at` = último registro + 2 s. Os relógios precisam de NTP; o atraso de cada worker sai em `late_start_ms`.
 - **Sementes ([ADR 0033](../specs/decisions/0033-sementes-e-parada-do-wwz-load-distribuido.md)):** com `--seed N ≠ 0`, o worker `k` envia `x-wwz-seed: N + k + instances · i`, a mesma união de sementes de uma máquina só.
-- **Agregação:** contadores somados e histogramas mesclados passo a passo; os percentis agregados são os de um histograma único com todas as amostras.
+- **Agregação:** contadores somados e histogramas mesclados passo a passo; os percentis agregados são os de um histograma único com todas as amostras. A duração é a maior entre os workers; em `--concurrency`, a janela das taxas de todos juntos (tempo ocupado somado ÷ workers ativos somados).
 - **Parada e falhas:** `SIGINT` no controlador depois do registro faz os workers pararem (eles consultam `GET /v1/status` a cada 1 s) e o relatório sai com `"interrupted": true`. Worker sem resultado no prazo entra em `instances.missing` e o controlador sai com código 4.
 
 ## `agents`: agentes multi-turno com ferramentas
@@ -353,7 +353,7 @@ wwz-load claude-code ask oi --target https://claude.ai
 | ITL | Cada intervalo entre dois eventos com conteúdo consecutivos é uma amostra (k eventos dão k−1 amostras). Sem stream, nenhuma |
 | E2E | `t0` até o último byte do corpo |
 | Tokens | Do `usage` da resposta; sem `usage`, a saída é o número de eventos com conteúdo e o relatório marca `tokens_estimated: true` |
-| req/s, tokens/s | Requisições concluídas ÷ duração do passo; tokens de saída das requisições com sucesso ÷ duração |
+| req/s, tokens/s | Requisições concluídas ÷ `duration_ms`; tokens de saída das requisições com sucesso ÷ a mesma duração. Em `--rps`, `--ramp` e `--sweep` (malha aberta), `duration_ms` é a duração do passo e conta quem partiu nele, mesmo concluído depois. Em `--concurrency` (malha fechada), as requisições em voo quando o plano para também contam, então `duration_ms` do `total` é o tempo ocupado médio dos workers que rodaram ao menos uma requisição medida (soma do tempo das requisições, ou conversas, ÷ esses workers); pode diferir do `--duration` pedido, que fica em `config.duration_ms` |
 | `schedule_lag_ms` | Atraso entre a partida agendada e o envio real (malha aberta); valores altos indicam cliente saturado |
 
 Só os sucessos (2xx com corpo completo: `[DONE]` na OpenAI, `message_stop` na Anthropic, JSON válido sem stream) entram nas latências. Os erros são classificados: `http_<status>/<error.type>` (ex.: `http_429/rate_limit_error`, `http_529/overloaded_error`), `http_<status>`, `stream_error/<type>`, `stream_truncated`, `reset`, `connect`, `timeout` e `parse` (2xx com SSE ou JSON inválido, inclusive índice de tool call fora de [0, 1024) ou de bloco Anthropic fora de [0, 65 536)).

@@ -196,6 +196,33 @@ func TestMergeExact(t *testing.T) {
 	}
 }
 
+// TestMergeClosedLoopWindow: in the closed loop the merged window is the
+// total busy time over the total active workers (spec 015, "Medidas"), not
+// the longest window; a worker that measured nothing does not weigh in.
+func TestMergeClosedLoopWindow(t *testing.T) {
+	var runs []*loadgen.RunResult
+	for _, w := range []struct {
+		dur     time.Duration
+		workers int
+	}{{100 * time.Millisecond, 3}, {200 * time.Millisecond, 1}, {0, 0}} {
+		run := &loadgen.RunResult{Total: loadgen.StepResult{Concurrency: 3, Duration: w.dur, Workers: w.workers, Stats: loadgen.NewStats()}}
+		b, err := json.Marshal(&Result{Histograms: &Histograms{Run: run}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back Result
+		if err := json.Unmarshal(b, &back); err != nil || !back.valid() {
+			t.Fatalf("%v %s", err, b)
+		}
+		runs = append(runs, back.Histograms.Run)
+	}
+	m := Merge(runs)
+	// (3·100 ms + 1·200 ms) ÷ 4 workers.
+	if m.Total.Duration != 125*time.Millisecond || m.Total.Workers != 4 || m.Total.Concurrency != 9 {
+		t.Fatalf("total %+v", m.Total)
+	}
+}
+
 func TestResultValid(t *testing.T) {
 	good := func() *Result {
 		return &Result{Histograms: &Histograms{Run: &loadgen.RunResult{

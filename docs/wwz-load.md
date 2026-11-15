@@ -190,7 +190,7 @@ agent,profile,sessions_started,sessions_completed,sessions_failed,turns,requests
 total,mixed,4,4,0,12,18,0,14,7,0,0.909,2.055,1.115,6.435,
 ```
 
-Sem cenário, o wwz só gera tool calls com probabilidade: `--tool-prob P` envia `x-wwz-tool-prob: P` (sem efeito atrás de um roteador que remova o header). Com `--tool-prob 100` toda resposta pede ferramentas e as sessões acabam em `max_tool_rounds`.
+Sem cenário, o wwz só gera tool calls com probabilidade: `--tool-prob P` é a porcentagem (0–100) de respostas com tool calls e envia `x-wwz-tool-prob` com a fração `P/100` (`--tool-prob 1` envia `0.01`; sem efeito atrás de um roteador que remova o header). Com `--tool-prob 100` toda resposta pede ferramentas e as sessões acabam em `max_tool_rounds`.
 
 **Perfis.** `coder` (`read_file`, `write_file`, `edit_file`, `list_dir`, `search_code`, `run_command`), `pesquisa` (`web_search`, `fetch_url`, `read_file`), `chat` (sem ferramentas, só histórico crescente) e `mixed` (rodízio `coder`, `pesquisa`, `chat` pelo índice do agente). Cada perfil tem mensagem de sistema, primeira mensagem e continuações fixas; as ferramentas vão no dialeto do `--protocol`, sem `tool_choice`.
 
@@ -230,7 +230,7 @@ Herdadas do `run`, com o mesmo significado: `--target`, `--protocol`, `--path`, 
 | `--sessions S` | `1` | Sessões por agente com `--duration 0`; explícita com `--duration > 0` dá código 2 |
 | `--duration D` | `0` | `D > 0`: abre sessões novas até D (a sessão em curso termina) |
 | `--think-time D`, `--spawn-interval D` | `0s` | Pausa entre turnos; intervalo entre as partidas dos agentes |
-| `--tool-prob P` | — | Envia `x-wwz-tool-prob: P` |
+| `--tool-prob P` | — | Porcentagem (0–100) de respostas com tool calls; envia `x-wwz-tool-prob: P/100` (fração) |
 | `--tools-url URL`, `--tools-config ARQ` | em processo | Executor remoto ou configuração do executor em processo |
 | `--retries R`, `--backoff D`, `--backoff-max D`, `--retry-after-max D` | `2`, `500ms`, `30s`, `60s` | Novas tentativas |
 | `--fail-on-error-pct P` | `0` | Código 3 quando `sessions.failed / sessions.started` passa de P % |

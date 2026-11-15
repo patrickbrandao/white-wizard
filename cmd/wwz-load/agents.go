@@ -82,7 +82,7 @@ func newAgentsFlags(o *agentsOptions, stderr io.Writer) *flag.FlagSet {
 	fs.DurationVar(&o.duration, "duration", 0, "0 = --sessions per agent; D > 0 = open sessions until D")
 	fs.DurationVar(&o.thinkTime, "think-time", 0, "pause between turns")
 	fs.DurationVar(&o.spawnInterval, "spawn-interval", 0, "interval between agent starts")
-	fs.Float64Var(&o.toolProb, "tool-prob", 0, "send x-wwz-tool-prob: P (percent of responses with tool calls)")
+	fs.Float64Var(&o.toolProb, "tool-prob", 0, "percent (0..100) of responses with tool calls; sent as x-wwz-tool-prob: P/100")
 	fs.StringVar(&o.toolsURL, "tools-url", "", "run the tools on a wwz-tools serve (bearer $WWZ_TOOLS_TOKEN)")
 	fs.StringVar(&o.toolsConfig, "tools-config", "", "tools.yaml of the in-process executor")
 	fs.IntVar(&o.retries, "retries", 2, "retries per request on transient errors (0 = off)")
@@ -185,7 +185,9 @@ func (o *agentsOptions) validate() error {
 		o.headers = append(o.headers, loadgen.Header{Key: "x-test-id", Value: o.testID})
 	}
 	if o.set["tool-prob"] {
-		o.headers = append(o.headers, loadgen.Header{Key: "x-wwz-tool-prob", Value: strconv.FormatFloat(o.toolProb, 'f', -1, 64)})
+		// The flag is a percentage; the header goes as a fraction because the
+		// wwz reads a value in (0, 1] as a fraction (spec 017 I4).
+		o.headers = append(o.headers, loadgen.Header{Key: "x-wwz-tool-prob", Value: strconv.FormatFloat(o.toolProb/100, 'f', -1, 64)})
 	}
 	return nil
 }

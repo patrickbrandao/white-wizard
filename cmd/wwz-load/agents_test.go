@@ -282,6 +282,42 @@ func toolsRun(t *testing.T, extra ...string) agents.Report {
 	base := startWWZWith(t, agentsCfg)
 	args := append([]string{
 		"agents", "--target", base, "--agents", "3", "--turns", "3", "--profile", "coder", "--seed", "11",
+// TestAgentsToolProbFraction (spec 015, report 500): --tool-prob is a
+// percentage and goes to the wwz as a fraction, because the wwz reads a
+// value in (0, 1] as a fraction (1 would be 100 %).
+func TestAgentsToolProbFraction(t *testing.T) {
+	for p, want := range map[string]string{"0": "0", "1": "0.01", "7": "0.07", "50": "0.5", "100": "1", "0.5": "0.005"} {
+		o, err := parseAgents([]string{"--tool-prob", p}, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, h := range o.headers {
+			if h.Key == "x-wwz-tool-prob" {
+				got = append(got, h.Value)
+			}
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("--tool-prob %s: header %v, want %s", p, got, want)
+		}
+	}
+	// Against the wwz: --tool-prob 1 asks for tools in about 1 % of the
+	// responses (100 % before the conversion), with a fixed seed.
+	base := startWWZWith(t, agentsCfg)
+	code, out, errOut := runArgs(t, context.Background(), "agents", "--target", base, "--agents", "2", "--turns", "200",
+		"--profile", "coder", "--seed", "5", "--tools-config", zeroTools(t), "--tool-prob", "1", "--max-tool-rounds", "3",
+		"--output", "json", "--progress", "0")
+	rep := agentsJSON(t, out)
+	if code != 0 || rep.Total.Sessions.Completed != 2 || rep.Total.ToolCalls > 40 || rep.Total.Turns != 400 {
+		t.Fatalf("--tool-prob 1: %d %s %+v", code, errOut, rep.Total)
+	}
+	// Without the flag, a header given with --header goes as is.
+	o, err := parseAgents([]string{"--header", "x-wwz-tool-prob: 1"}, io.Discard)
+	if err != nil || len(o.headers) != 1 || o.headers[0].Value != "1" {
+		t.Fatalf("%v %+v", err, o.headers)
+	}
+}
+
 		"--output", "json", "--progress", "0", "--tool-prob", "60", "--max-tool-rounds", "40",
 	}, extra...)
 	code, out, errOut := runArgs(t, context.Background(), args...)

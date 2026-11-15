@@ -290,7 +290,7 @@ N agentes concorrentes, cada um conduzindo sessões multi-turno. As tool calls r
 | `--duration D` | `0` | `0` = cada agente roda `--sessions` sessões e para. `D > 0` = os agentes abrem sessões novas até D; a sessão em curso vai até o fim (como no modo conversa) |
 | `--think-time D` | `0s` | Pausa entre o fim de um turno e a próxima mensagem do usuário |
 | `--spawn-interval D` | `0s` | Intervalo entre as partidas dos agentes (rampa de entrada) |
-| `--tool-prob P` | — | Envia `x-wwz-tool-prob: P` (I4) para o wwz gerar tool calls sem cenário; não tem efeito contra um roteador que remova o header |
+| `--tool-prob P` | — | Porcentagem (0–100) de respostas com tool calls, para o wwz gerar tool calls sem cenário. Envia `x-wwz-tool-prob` (I4) com a fração `P/100` (`1` → `0.01`, `50` → `0.5`, `100` → `1`), porque o wwz lê valor em (0, 1] como fração; `--header "x-wwz-tool-prob: V"` segue cru. Não tem efeito contra um roteador que remova o header |
 | `--tools-url URL` | — (em processo) | Executa as ferramentas num `wwz-tools serve` (`POST /v1/call`, bearer de `$WWZ_TOOLS_TOKEN`) em vez de em processo |
 | `--tools-config ARQ` | — | YAML do `wwz-tools` (spec 017) para o executor em processo (taxas de erro e latência das ferramentas); exclusiva com `--tools-url` |
 | `--retries R` | `2` | Novas tentativas por requisição em erro transitório; `0` desliga |

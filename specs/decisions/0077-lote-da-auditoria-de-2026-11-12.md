@@ -51,6 +51,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 18. **`cache_hit_rate` do painel é razão de tokens (relatório 506 da auditoria de 2026-11-15).** O `cache_hit_rate` do painel é `cached_tokens / prompt_tokens` do grupo, com teto 1 e `null` sem `cached_tokens` ou com `prompt_tokens` 0, como no `cmd/wwz-panel/openapi.yaml` e no código. A definição antiga da spec 016 (fração ponderada dos eventos com `cached_tokens > 0`) foi descartada.
 19. **TTL do balde de tokens cobre a dívida de `otpm` (relatório 491 da auditoria de 2026-11-15).** Depois de um `finish` com `otpm`, o TTL de `P:tb:E` é o maior entre 120 s e o tempo até o balde de `otpm` encher mais 1 s, limitado a 30 dias, e o `finish` nunca o encurta. Assim o Valkey cobra a dívida pelo mesmo prazo que o store em memória (item 9).
 20. **`wwz-drift` não segue redirecionamentos e `--budget-usd 0` não gasta (relatório 505 da auditoria de 2026-11-15).** O `wwz-drift` (`check` e `record`) não segue redirecionamentos, nem com `Client` injetado na API, e compara um 3xx pelo status. `--budget-usd 0` significa não gastar nada; na API, `BudgetUSD` zero continua sendo o padrão de 20 e "não gastar" é `Options.NoSpend`. `NaN`, `Inf` e negativo são uso inválido. O custo da sonda `responses_stream` vem do `usage` do stream.
+21. **Unidade de `x-wwz-tool-prob` (relatório 500 da auditoria de 2026-11-15; decisão do humano em 2026-11-15).** O header `x-wwz-tool-prob` é fração quando o valor está em (0, 1] e porcentagem quando passa de 1; `0` desliga. O servidor não muda. A flag `--tool-prob` do `wwz-load` é porcentagem (0–100) e é convertida para fração antes do envio.
 
 ## Consequências
 - Item 1: um schema estrito com erro abaixo do 32º nível é aceito pelo wwz; se o real recusa schemas tão fundos, é uma divergência conhecida, registrada na spec 006 ("Não conferidos no real", OpenAI). Specs 004, 006 e 014 atualizadas.
@@ -73,6 +74,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 18: a spec 016 passa a seguir o contrato; a fração de eventos (`store.UsageRow.CacheHitRate`) fica calculada e sem uso.
 - Item 19: Valkey e memória negam até o saldo voltar a 1; uma dívida que levaria mais de 30 dias para pagar é esquecida nos dois (o store em memória descarta a entidade ociosa em 30 dias, item 14). `cache/valkey/README.md` (2.1) atualizado.
 - Item 20: um provedor que passe a redirecionar aparece como drift em vez de ser seguido, sem levar a chave real a outro destino; um `--budget-usd 0` acidental pula todos os provedores em vez de gastar até US$ 20. Spec 017 e `docs/wwz-drift.md` atualizados.
+- Item 21: `1` no header significa 100 %; quem manda o header direto mantém o comportamento; `wwz-load agents --tool-prob 1` passa a dar 1 %. Specs 015 e 017, `docs/uso.md` e `docs/wwz-load.md` atualizados.
 
 ## Gatilhos de revisão
 - Item 1: gravar no real (`testdata/real/openai/validation/`) o limite de aninhamento de um schema `strict: true` e o status, o `code` e o texto do erro; com a fixture, rever o teto e o que o wwz responde além dele.
@@ -95,3 +97,4 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 18: pedido de exibir também a fração de pedidos com acerto de cache, ou mudança no contrato do painel.
 - Item 19: mudança na poda por inatividade do store em memória, ou conferência no real do comportamento da Anthropic com dívida de OTPM (spec 006).
 - Item 20: um provedor real redirecionar de forma legítima, por exemplo numa mudança de domínio da API.
+- Item 21: algum cliente precisar pelo header de uma probabilidade entre 0 e 1 %, ou a decisão de tratar o header sempre como porcentagem.

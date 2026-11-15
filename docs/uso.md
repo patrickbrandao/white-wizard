@@ -242,7 +242,7 @@ Controle por requisição ([spec 017](../specs/017-recursos-importados.md), I4).
 | `x-wwz-response: <texto>` | Texto literal da resposta |
 | `x-wwz-response-base64: <b64>` | O mesmo, em base64 (para texto com quebras de linha ou não ASCII) |
 | `x-wwz-tool-calls: <json>` | Lista de tool calls a emitir (`[{"name":"x","arguments":{...}}]`); ignora `tool_choice` |
-| `x-wwz-tool-prob: <0–100>` | Probabilidade de emitir tool call nesta requisição |
+| `x-wwz-tool-prob: <p>` | Probabilidade de emitir tool call nesta requisição: valor em (0, 1] é fração (`0.01` = 1 %, `1` = 100 %); acima de 1 é porcentagem (`50` = 50 %); `0` desliga |
 | `x-wwz-content-filter: true` | Recusa de conteúdo na forma do provedor (`finish_reason: content_filter`, `stop_reason: refusal`) |
 | `x-wwz-return-error: <tipo>` | Força um erro do catálogo da [spec 009](../specs/009-erros-e-caos.md), sem sorteio |
 | `x-wwz-delay-ms: <ms>` | Atraso fixo no lugar da latência sorteada |

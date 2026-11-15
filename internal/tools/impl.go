@@ -194,6 +194,17 @@ func (c *call) editFile() (string, bool) {
 	if k == 0 {
 		return natural("old string not found in '%s'", *a.Path)
 	}
+	n := 1
+	if a.ReplaceAll {
+		n = k
+	}
+	// The final size is checked before the text is built: vfs.write only
+	// sees the result, which replace_all can make thousands of times larger
+	// than the file. Same ENOSPC as the write; the file is left intact. The
+	// division keeps the check free of integer overflow.
+	if grow := len(*a.New) - len(*a.Old); grow > 0 && n > (MaxFileBytes-len(text))/grow {
+		return natural("%s", errNoSpace("write", *a.Path))
+	}
 	if a.ReplaceAll {
 		text = strings.ReplaceAll(text, *a.Old, *a.New)
 	} else {

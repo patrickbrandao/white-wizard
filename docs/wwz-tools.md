@@ -55,7 +55,7 @@ Perfis: `coder`, `pesquisa`, `chat` (sem ferramentas) e `all` (a união). Todos 
 | `web_search` | pesquisa | **`query`**, `max_results` 1–10 (padrão 5) | JSON `{"results":[{"title","url","snippet"}]}` com URLs em `https://example.invalid/…` |
 | `fetch_url` | pesquisa | **`url`** (http/https), `max_bytes` | Texto de 200–4000 bytes |
 
-**Sandbox.** Cada `session` é um sistema de arquivos virtual criado na primeira chamada (ou por `POST /v1/sessions`) e semeado por `(seed, profile)` com uma árvore de projeto de 12–30 arquivos. Caminhos que saem da raiz recebem o erro natural `path outside sandbox`. Tetos: arquivo ≤ 64 KiB, sessão ≤ 4 MiB e ≤ 1 000 arquivos (`no space left on device`), `max_sessions` com despejo LRU e `session_ttl` de inatividade.
+**Sandbox.** Cada `session` é um sistema de arquivos virtual criado na primeira chamada (ou por `POST /v1/sessions`) e semeado por `(seed, profile)` com uma árvore de projeto de 12–30 arquivos. Caminhos que saem da raiz recebem o erro natural `path outside sandbox`. Tetos: arquivo ≤ 64 KiB, sessão ≤ 4 MiB e ≤ 1 000 arquivos (`no space left on device`; um `edit_file` cujo resultado passaria de 64 KiB dá o mesmo erro e não altera o arquivo), `max_sessions` com despejo LRU e `session_ttl` de inatividade. O `stdout` e o `stderr` de `run_command` param em 64 KiB cada, cortados sem aviso.
 
 **Determinismo.** A mesma semente, a mesma sessão e a mesma sequência de chamadas dão conteúdo, latência e resultado injetado idênticos. A semente vem do header `x-wwz-seed`, do campo `seed` da sessão ou de `--seed`; `0` é aleatória.
 

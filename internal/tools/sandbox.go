@@ -12,6 +12,8 @@ const (
 	MaxFileBytes    = 64 << 10
 	MaxSessionBytes = 4 << 20
 	MaxFiles        = 1000
+	// MaxCommandOutput bounds stdout and stderr of run_command, each.
+	MaxCommandOutput = 64 << 10
 )
 
 // vfs is the virtual file system of a session. Keys are cleaned paths

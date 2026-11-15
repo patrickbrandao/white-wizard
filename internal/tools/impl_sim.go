@@ -56,8 +56,28 @@ func (c *call) runCommand() (string, bool) {
 	default:
 		r = commandResult{ExitCode: 127, Stderr: f[0] + ": command not found\n"}
 	}
+	r.Stdout, r.Stderr = clip(r.Stdout), clip(r.Stderr)
 	return ok(r.json())
 }
+
+// clip keeps the first MaxCommandOutput bytes of s (spec 017): the cut
+// depends only on the output, never on time or chance.
+func clip(s string) string {
+	return s[:min(len(s), MaxCommandOutput)]
+}
+
+// capped is a buffer that keeps the first MaxCommandOutput bytes written to
+// it and drops the rest, so a command output is never built past the limit.
+type capped struct{ b strings.Builder }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := MaxCommandOutput - c.b.Len(); room > 0 {
+		c.b.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func (c *capped) String() string { return c.b.String() }
 
 // operands drops flags (-x, --x).
 func operands(args []string) []string {
@@ -85,23 +105,26 @@ func (c *call) shLs(args []string) commandResult {
 	return commandResult{Stdout: lines(entries)}
 }
 
+// shCat concatenates the operands. Every operand is visited (the exit code
+// reflects all of them), but stdout and stderr stop growing at
+// MaxCommandOutput bytes.
 func (c *call) shCat(args []string) commandResult {
 	var r commandResult
-	var out strings.Builder
+	var out, errs capped
 	for _, p := range args {
 		data, msg := c.s.fs.read(p)
 		switch {
 		case msg == "":
-			out.Write(data)
+			_, _ = out.Write(data)
 		case strings.HasPrefix(msg, "EISDIR"):
 			r.ExitCode = 1
-			r.Stderr += fmt.Sprintf("cat: %s: Is a directory\n", p)
+			fmt.Fprintf(&errs, "cat: %s: Is a directory\n", p)
 		default:
 			r.ExitCode = 1
-			r.Stderr += fmt.Sprintf("cat: %s: No such file or directory\n", p)
+			fmt.Fprintf(&errs, "cat: %s: No such file or directory\n", p)
 		}
 	}
-	r.Stdout = out.String()
+	r.Stdout, r.Stderr = out.String(), errs.String()
 	return r
 }
 

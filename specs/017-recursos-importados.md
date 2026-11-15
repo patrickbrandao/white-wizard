@@ -113,7 +113,7 @@ O catálogo sai em três formatos (`GET /v1/tools?format=`): `openai` (`[{"type"
 
 - **Sessão** = um sistema de arquivos virtual em memória criado na primeira chamada com aquele `session` (ou por `POST /v1/sessions`). É semeado por `(seed, profile)` com uma árvore de projeto fixa de 12–30 arquivos (`README.md`, `go.mod`, `cmd/…`, `internal/…`, `docs/…`) com conteúdo lorem determinístico.
 - Caminhos relativos à raiz `/`, normalizados (`path.Clean`); quem sai da raiz (`..`, absoluto fora de `/`) recebe o erro natural `path outside sandbox`.
-- Tetos: arquivo ≤ 64 KiB, sessão ≤ 4 MiB e ≤ 1 000 arquivos (acima → erro natural `no space left on device`); `max_sessions` (padrão 100 000, despejo LRU) e `session_ttl` (padrão `30m` de inatividade).
+- Tetos: arquivo ≤ 64 KiB, sessão ≤ 4 MiB e ≤ 1 000 arquivos (acima → erro natural `no space left on device`); `max_sessions` (padrão 100 000, despejo LRU) e `session_ttl` (padrão `30m` de inatividade). O `edit_file` confere o tamanho final antes de montar o texto: se as substituições passariam de 64 KiB, devolve o mesmo `ENOSPC: no space left on device, write '<path>'` da gravação e o arquivo fica intacto. O `stdout` e o `stderr` de `run_command` têm teto de 64 KiB cada: ficam os primeiros 64 KiB e o resto é descartado, sem aviso no corpo (como a saída de um comando passada por `head -c`), o corte depende só da entrada e o `exit_code` continua refletindo todos os operandos (auditoria de 2026-11-12, relatório 482).
 - **Determinismo**: com a mesma semente, a mesma sessão e a mesma sequência de chamadas, conteúdo, latência e resultado injetado são idênticos. A semente vem de `x-wwz-seed`, do campo `seed` da sessão ou de `--seed`; `0` = aleatória.
 
 ### Resultados

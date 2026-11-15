@@ -123,6 +123,7 @@ Precedência: flag > variável de ambiente > `panel.yaml` > padrão (como a spec
 | `WWZ_PANEL_API_TOKEN` | — | vazio | Token de automação: `Authorization: Bearer <token>` em `/api/v1` age como `operator` com usuário de auditoria `api-token`; vazio desliga |
 | `WWZ_PANEL_OIDC_CLIENT_SECRET` | — | vazio | Segredo do cliente OIDC |
 | `WWZ_PANEL_LOG_LEVEL` | `log_level` | `info` | `debug`, `info`, `warn`, `error` (slog JSON) |
+| `WWZ_PANEL_TRUSTED_PROXIES` | `trusted_proxies` | vazio | Proxies confiáveis (CIDR ou IP, lista separada por vírgula na variável); vazio = nenhum ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 7). Ver "IP do cliente" |
 
 `panel.yaml` completo:
 
@@ -137,6 +138,7 @@ wwz: {admin_url: "http://wwz:9000"}        # token só por WWZ_ADMIN_TOKEN
 valkey: {addr: ["valkey:6379"], prefix: wwz, cluster: false}
 prometheus: {url: "http://prometheus:9090"}
 session: {ttl: 12h}
+trusted_proxies: ["192.0.2.0/24"]            # rede do proxy reverso; vazio = não confia em nenhum
 users:                                      # login local; hash de `wwz-panel hash-password`
   - {name: ana, role: operator, password_hash: "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA"}
 oidc:                                       # opcional; client_secret só por env
@@ -150,11 +152,13 @@ oidc:                                       # opcional; client_secret só por en
   default_role: viewer                      # viewer | none (none recusa o login sem papel)
 ```
 
+**IP do cliente.** O IP de quem chama é a chave do limitador de login e vai para `sessions.ip` e `audit.ip`. Ele é o `RemoteAddr` da conexão TCP, a menos que esse peer esteja em `trusted_proxies`: aí vale o algoritmo do `internal/clientip`, o mesmo do `wwz` (spec 004): `X-Forwarded-For` percorrido da direita para a esquerda até o primeiro endereço fora da lista e, sem `X-Forwarded-For` válido, o `X-Real-IP`. De peer não confiável os dois headers são ignorados. Diferente do `wwz`, a lista vazia não confia em nenhum proxy (o `wwz` confia nas faixas privadas) e a variável `TRUSTED_PROXIES` não é lida: o painel guarda sessões e auditoria, e confiar nas faixas privadas por padrão deixaria um cliente da mesma LAN forjar o IP. Atrás de um proxy reverso, `trusted_proxies` recebe a rede pela qual o proxy chega ao painel; sem ela, todo cliente tem o IP do proxy e divide o mesmo limite de login. Entrada que não é CIDR nem IP aborta o boot citando o campo (`trusted_proxies` ou `WWZ_PANEL_TRUSTED_PROXIES`).
+
 Usuários do `panel.yaml` entram em `users` no boot com `source = 'yaml'` (atualizando hash e papel dos que já vieram do YAML); não sobrescrevem usuários de outra origem com o mesmo nome (conflito é logado). Usuários do YAML contam como "base não vazia" para o bootstrap só depois de inseridos; o bootstrap roda antes da sincronização do YAML.
 
 ### Autenticação, papéis e sessão
 
-- Senhas: argon2id com `m=65536` (64 MiB), `t=3`, `p=2`, sal de 16 bytes, chave de 32 bytes, formato PHC; hashes com outros parâmetros são verificados pelos parâmetros do próprio hash. Comparação em tempo constante. Limite de 10 tentativas de login por minuto por IP (429).
+- Senhas: argon2id com `m=65536` (64 MiB), `t=3`, `p=2`, sal de 16 bytes, chave de 32 bytes, formato PHC; hashes com outros parâmetros são verificados pelos parâmetros do próprio hash. Comparação em tempo constante. Limite de 10 tentativas de login por minuto por IP do cliente (429; IP derivado por `trusted_proxies`, ver "IP do cliente").
 - OIDC: authorization code com PKCE, `state` e `nonce`; rotas `GET /auth/oidc/login` e `GET /auth/oidc/callback` (redirect = `public_url` + `/auth/oidc/callback`); o papel é recalculado a cada login; usuário criado/atualizado com `source = 'oidc'` e `oidc_subject = iss + "|" + sub`.
 - Sessão: id aleatório de 32 bytes; cookie `wwz_panel_session` = `base64url(id) + "." + base64url(HMAC-SHA256(chave, id))`, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` com `public_url` https ou `X-Forwarded-Proto: https`. No banco fica `sha256(id)`. Logout e troca de papel revogam.
 - CSRF: token aleatório por sessão (`sessions.csrf`), exigido em todo método não-GET autenticado por cookie, no header `X-CSRF-Token` (HTMX via `hx-headers`) ou no campo de formulário `csrf`. `POST /api/v1/login` não tem sessão: exige `Origin` igual ao host do painel (ou ausente em cliente não-navegador). Requisições com `Authorization: Bearer` (token de API) dispensam CSRF.

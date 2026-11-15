@@ -109,6 +109,7 @@ oidc:
   operator_values: [ops]
   viewer_values: [view]
   default_role: none
+trusted_proxies: ["10.0.0.0/8", "192.0.2.10"]
 `
 
 func TestYAML(t *testing.T) {
@@ -131,7 +132,8 @@ func TestYAML(t *testing.T) {
 			UsernameClaim: "preferred_username", RoleClaim: "roles", OperatorValues: []string{"ops"},
 			ViewerValues: []string{"view"}, DefaultRole: RoleNone,
 		},
-		Users: []User{{Name: "ana", Role: RoleOperator, PasswordHash: "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA"}},
+		Users:          []User{{Name: "ana", Role: RoleOperator, PasswordHash: "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA"}},
+		TrustedProxies: []string{"10.0.0.0/8", "192.0.2.10"},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("yaml:\n got %+v\nwant %+v", c, want)
@@ -329,5 +331,28 @@ func TestValidate(t *testing.T) {
 	}
 	if err := base().Validate(); err != nil {
 		t.Fatalf("defaults invalid: %v", err)
+	}
+}
+
+// TestTrustedProxies: empty by default (trust none), the variable is a
+// comma list over the panel.yaml one, and an invalid entry fails naming the
+// field it came from (ADR 0077, item 7).
+func TestTrustedProxies(t *testing.T) {
+	c, err := Load(Flags{}, env(nil))
+	if err != nil || len(c.TrustedProxies) != 0 {
+		t.Fatalf("padrão: %v %v", c, err)
+	}
+	p := writeYAML(t, "trusted_proxies: [\"10.0.0.0/8\"]\n")
+	c, err = Load(Flags{Config: p}, env(map[string]string{"WWZ_PANEL_TRUSTED_PROXIES": " 172.16.0.0/12, ,2001:db8::1"}))
+	if err != nil || !reflect.DeepEqual(c.TrustedProxies, []string{"172.16.0.0/12", "2001:db8::1"}) {
+		t.Fatalf("variável: %v %v", c, err)
+	}
+	_, err = Load(Flags{}, env(map[string]string{"WWZ_PANEL_TRUSTED_PROXIES": "10.0.0.0/8,nope"}))
+	if !hasField(err, "WWZ_PANEL_TRUSTED_PROXIES") || !strings.Contains(err.Error(), `"nope"`) {
+		t.Fatalf("variável inválida: %v", err)
+	}
+	p = writeYAML(t, "trusted_proxies: [\"10.0.0.0/33\"]\n")
+	if _, err = Load(Flags{Config: p}, env(nil)); !hasField(err, "trusted_proxies") {
+		t.Fatalf("yaml inválido: %v", err)
 	}
 }

@@ -10,9 +10,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/patrickbrandao/white-wizard/internal/clientip"
 	"github.com/patrickbrandao/white-wizard/internal/panel/api"
 	"github.com/patrickbrandao/white-wizard/internal/panel/auth"
 	"github.com/patrickbrandao/white-wizard/internal/panel/backup"
@@ -58,9 +60,12 @@ func setup(ctx context.Context, cfg *config.Config, log *slog.Logger) (*panel, e
 		return nil, err
 	}
 	p := &panel{cfg: cfg, log: log, st: st}
-	_, err = st.Bootstrap(ctx, hasher, cfg.Admin.User, cfg.Admin.Password, log)
+	ipOf, err := clientIPFunc(cfg.TrustedProxies)
 	if err == nil {
-		p.auth, err = auth.New(ctx, auth.Options{Store: st, Config: cfg, Logger: log, Hasher: authHasher})
+		_, err = st.Bootstrap(ctx, hasher, cfg.Admin.User, cfg.Admin.Password, log)
+	}
+	if err == nil {
+		p.auth, err = auth.New(ctx, auth.Options{Store: st, Config: cfg, Logger: log, Hasher: authHasher, ClientIP: ipOf})
 	}
 	if err == nil {
 		err = p.auth.SyncUsers(ctx, cfg.Users)
@@ -79,10 +84,26 @@ func setup(ctx context.Context, cfg *config.Config, log *slog.Logger) (*panel, e
 	}
 	p.api, _ = api.New(api.Options{
 		Store: st, Auth: p.auth, Admin: p.admin, Valkey: p.vk, Prom: p.prom,
-		Consumer: p.consumer, Poller: p.poller, Logger: log,
+		Consumer: p.consumer, Poller: p.poller, Logger: log, ClientIP: ipOf,
 	})
 	p.web = web.New(web.Options{API: p.api, Auth: p.auth, OIDC: cfg.OIDC.Enabled(), Logger: log})
 	return p, nil
+}
+
+// clientIPFunc derives the client IP of the login limiter, sessions.ip and
+// audit.ip: X-Forwarded-For / X-Real-IP count only when the TCP peer is in
+// trusted (trusted_proxies). Unlike wwz, an empty list trusts no proxy and
+// TRUSTED_PROXIES is not read (ADR 0077, item 7).
+func clientIPFunc(trusted []string) (func(*http.Request) string, error) {
+	prefixes, err := clientip.ParseList(trusted)
+	if err != nil {
+		return nil, fmt.Errorf("trusted_proxies: proxy inválido %w", err)
+	}
+	res := &clientip.Resolver{Prefixes: prefixes, Mode: "config"}
+	return func(r *http.Request) string {
+		xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+		return res.Resolve(r.RemoteAddr, xff, r.Header.Get("X-Real-Ip")).ClientIP
+	}, nil
 }
 
 // routes is the HTTP handler: the contract routes of the API (/api/v1,

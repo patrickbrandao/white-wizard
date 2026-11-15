@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+
+	"github.com/patrickbrandao/white-wizard/internal/clientip"
 )
 
 // Defaults from spec 016.
@@ -63,6 +65,11 @@ type Config struct {
 	APIToken string
 	OIDC     OIDC
 	Users    []User
+	// TrustedProxies are the proxies (CIDR or bare IP) whose
+	// X-Forwarded-For / X-Real-IP the panel trusts for the client IP of the
+	// login limiter, sessions.ip and audit.ip. Empty = trust none (use
+	// RemoteAddr), unlike wwz (ADR 0077, item 7).
+	TrustedProxies []string
 }
 
 // Backup is the scheduled snapshot (ADR 0009).
@@ -150,6 +157,8 @@ type file struct {
 	Session       fileSession   `yaml:"session"`
 	Users         []fileUser    `yaml:"users"`
 	OIDC          fileOIDC      `yaml:"oidc"`
+	// TrustedProxies is trusted_proxies.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 type fileBackup struct {
@@ -286,6 +295,15 @@ func Load(f Flags, getenv func(string) string) (*Config, error) {
 			fail(field, "duração inválida %q", v)
 		}
 		c.Session.TTL = d
+	}
+
+	proxiesField := "trusted_proxies"
+	c.TrustedProxies = y.TrustedProxies
+	if v := getenv("WWZ_PANEL_TRUSTED_PROXIES"); v != "" {
+		c.TrustedProxies, proxiesField = splitList(v), "WWZ_PANEL_TRUSTED_PROXIES"
+	}
+	if _, err := clientip.ParseList(c.TrustedProxies); err != nil {
+		fail(proxiesField, "proxy inválido %v (CIDR ou IP)", err)
 	}
 
 	c.Admin.User = first(getenv("WWZ_PANEL_ADMIN_USER"), DefaultAdminUser)

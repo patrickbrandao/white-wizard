@@ -35,5 +35,16 @@ Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variá
 | `WWZ_PANEL_API_TOKEN` | — | vazio | Bearer de automação em `/api/v1` (age como `operator`, auditado como `api-token`); vazio desliga |
 | `WWZ_PANEL_OIDC_CLIENT_SECRET` | — | vazio | Segredo do cliente OIDC (issuer e client id ficam no YAML) |
 | `WWZ_PANEL_LOG_LEVEL` | `log_level` | `info` | `debug`, `info`, `warn`, `error` (slog JSON) |
+| `WWZ_PANEL_TRUSTED_PROXIES` | `trusted_proxies` | vazio | Proxies confiáveis (CIDR ou IP, separados por vírgula); vazio = nenhum. Ver abaixo |
 
-Valor inválido (inteiro, booleano ou duração) aborta o boot com o nome da variável. Segredos (senhas, chave de sessão, tokens, segredo OIDC) nunca vão para o YAML nem para o log.
+Valor inválido (inteiro, booleano, duração ou proxy) aborta o boot com o nome da variável. Segredos (senhas, chave de sessão, tokens, segredo OIDC) nunca vão para o YAML nem para o log.
+
+### IP do cliente atrás de proxy
+
+O limite de login (10 tentativas por minuto por IP), `sessions.ip` e `audit.ip` usam o IP do cliente. Por padrão é o endereço da conexão TCP. Atrás de um proxy reverso (Traefik, Nginx, haproxy em `mode http`) esse endereço é sempre o do proxy: todos os visitantes dividem o mesmo limite, e quem erra 10 senhas num minuto impede o login de todos. Para usar o cliente real, liste a rede do proxy:
+
+```sh
+WWZ_PANEL_TRUSTED_PROXIES=192.0.2.0/24 wwz-panel serve    # ou trusted_proxies: [...] no panel.yaml
+```
+
+Só quando a conexão vem de um endereço da lista o painel lê `X-Forwarded-For` (da direita para a esquerda, até o primeiro endereço fora da lista) e, na falta dele, `X-Real-IP`; de qualquer outro endereço esses headers são ignorados. Diferente do `wwz`, a lista vazia não confia em ninguém, nem nas faixas privadas, e `TRUSTED_PROXIES` não é lida: num painel exposto direto numa LAN, um cliente dessa rede poderia forjar o IP gravado na auditoria. Liste só a rede do proxy, não a LAN inteira.

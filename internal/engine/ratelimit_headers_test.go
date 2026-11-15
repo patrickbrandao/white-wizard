@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 )
@@ -74,4 +75,41 @@ keys:
 	}
 	want["anthropic-ratelimit-requests-limit"], want["anthropic-ratelimit-requests-remaining"] = "1", "0"
 	mustHeaders(t, "anthropic 429", w.Headers(), want, append(names, "anthropic-ratelimit-requests-limit", "anthropic-ratelimit-requests-remaining", "retry-after")...)
+}
+
+// TestRateLimitOTPMDebtAnthropic (report 485): a response larger than the
+// otpm balance is still debited, so the next request gets a 429 whose
+// output-tokens-remaining is 0 (never negative) and whose retry-after waits
+// for the refill to pay the debt.
+func TestRateLimitOTPMDebtAnthropic(t *testing.T) {
+	e := newEngine(t, fastCfg+`
+keys:
+  - {key: k-otpm, label: otpm, limits: {otpm: 6}}
+`)
+	h := map[string]string{"x-api-key": "k-otpm", "anthropic-version": "2023-06-01"}
+	body := `{"model":"wwz-fast","max_tokens":200,"messages":[{"role":"user","content":"x"}]}`
+	w := call(t, e, "anthropic", "/v1/messages", h, body)
+	if w.StatusCode() != 200 {
+		t.Fatalf("first: %d %s", w.StatusCode(), w.Body())
+	}
+	var resp struct {
+		Usage struct {
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(w.Body(), &resp); err != nil || resp.Usage.OutputTokens < 8 {
+		t.Fatalf("first response must generate more than the balance: %v %s", err, w.Body())
+	}
+	w = call(t, e, "anthropic", "/v1/messages", h, body)
+	if w.StatusCode() != 429 {
+		t.Fatalf("second: %d %s", w.StatusCode(), w.Body())
+	}
+	hs := w.Headers()
+	mustHeaders(t, "anthropic otpm 429", hs, map[string]string{"anthropic-ratelimit-output-tokens-limit": "6", "anthropic-ratelimit-output-tokens-remaining": "0"},
+		"anthropic-ratelimit-output-tokens-limit", "anthropic-ratelimit-output-tokens-remaining", "anthropic-ratelimit-output-tokens-reset", "retry-after")
+	// Balance 6 - out at 0.1 token/s: back to 1 after (out - 5) * 10 s.
+	want := (resp.Usage.OutputTokens - 5) * 10
+	if ra, err := strconv.Atoi(hs["retry-after"]); err != nil || ra < want || ra > want+1 {
+		t.Errorf("retry-after = %q, want about %d s (output %d)", hs["retry-after"], want, resp.Usage.OutputTokens)
+	}
 }

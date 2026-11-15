@@ -597,11 +597,14 @@ func (m *Memory) check(req CheckRequest, now time.Time) Decision {
 		if l.OTPM > 0 {
 			// Output tokens are counted as generated (Finish); here only check headroom.
 			r.otpm.refill(now, float64(l.OTPM), float64(l.OTPM)/60)
-			st.Present, st.OutputTokensLimit, st.OutputTokensRem = true, l.OTPM, int(r.otpm.tokens)
+			// The balance may be negative (debt left by Finish): never report it below 0.
+			st.Present, st.OutputTokensLimit, st.OutputTokensRem = true, l.OTPM, int(math.Max(0, r.otpm.tokens))
 			st.TokensReset = otpmReset(l, st.TokensReset, r.otpm.resetIn())
 			if r.otpm.tokens < 1 {
 				rollback()
-				return Decision{Allowed: false, Kind: core.ErrRateLimit, Entity: s.Entity, LimitName: "otpm", RetryAfter: time.Second, Message: fmt.Sprintf("output tokens per minute limit of %d exceeded", l.OTPM), State: mergeUnits(dec.State, projectUnits(s.Entity, st))}
+				// Wait until the balance is back to 1, at least 1s.
+				retry := maxDur(time.Duration((1-r.otpm.tokens)/r.otpm.rate*float64(time.Second)), time.Second)
+				return Decision{Allowed: false, Kind: core.ErrRateLimit, Entity: s.Entity, LimitName: "otpm", RetryAfter: retry, Message: fmt.Sprintf("output tokens per minute limit of %d exceeded", l.OTPM), State: mergeUnits(dec.State, projectUnits(s.Entity, st))}
 			}
 		}
 		// daily
@@ -777,8 +780,11 @@ func (m *Memory) finish(req FinishRequest, now time.Time) []entUsage {
 			refundWindow(&r.tpd, now, 24*time.Hour, diff)
 		}
 		if l.OTPM > 0 {
+			// Always debit what was generated (spec 010): the balance may go
+			// negative and the refill pays the debt; Check denies while it is
+			// below 1 (lua/finish.lua).
 			r.otpm.refill(now, float64(l.OTPM), float64(l.OTPM)/60)
-			r.otpm.take(float64(req.ActualOutput))
+			r.otpm.tokens -= float64(req.ActualOutput)
 		}
 		if usd > 0 {
 			r.spend.add(now, usd)

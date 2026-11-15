@@ -22,6 +22,9 @@ func rateLimitCases() []testCase {
 		{"TPMExcludeCacheRead", testTPMExcludeCacheRead},
 		{"ITPM", testITPM},
 		{"OTPM", testOTPM},
+		{"OTPMDebt", testOTPMDebt},
+		{"OTPMDebtPeek", testOTPMDebtPeek},
+		{"OTPMSequence", testOTPMSequence},
 		{"RPMDenialReportsTokens", testRPMDenialReportsTokens},
 		{"RPMDenialReportsTokensFixedWindow", testRPMDenialReportsTokensFixed},
 		{"TPMDenialReportsInputOutput", testTPMDenialReportsInputOutput},
@@ -239,6 +242,73 @@ func testOTPM(t T, s limits.Store) {
 		t.Fatalf("otpm denial: %+v", d)
 	}
 	mustAllow(t, checkAt(t, s, now.Add(time.Minute), 0, ks), "refilled after a minute")
+}
+
+// testOTPMDebt (report 485): an output larger than the balance is still
+// debited; the balance goes negative, the next request gets a 429 by otpm
+// until the refill brings it back to 1, and the headers never go below 0.
+func testOTPMDebt(t T, s limits.Store) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{OTPM: 1000})
+	mustAllow(t, checkAt(t, s, now, 0, ks), "full bucket")
+	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, ActualOutput: 1500, Status: 200})
+	d := checkAt(t, s, now, 0, ks)
+	mustDeny(t, d, keyEnt, "otpm", "output larger than the balance")
+	// Balance -500 at 1000/60 tokens per second: back to 1 in 30.06 s,
+	// full again in 90 s.
+	if d.Kind != core.ErrRateLimit || d.RetryAfter < 30*time.Second || d.RetryAfter > 31*time.Second {
+		t.Fatalf("otpm debt denial: kind=%s retry=%v", d.Kind, d.RetryAfter)
+	}
+	if st := d.State; st.OutputTokensLimit != 1000 || st.OutputTokensRem != 0 || st.TokensReset < 89*time.Second || st.TokensReset > 90*time.Second {
+		t.Fatalf("otpm debt state: %+v", st)
+	}
+	d = checkAt(t, s, now.Add(30*time.Second), 0, ks)
+	mustDeny(t, d, keyEnt, "otpm", "debt paid, balance still below 1")
+	if d.State.OutputTokensRem != 0 {
+		t.Fatalf("otpm remaining after 30 s: %+v", d.State)
+	}
+	d = checkAt(t, s, now.Add(31*time.Second), 0, ks)
+	mustAllow(t, d, "refilled past the debt")
+	if d.State.OutputTokensRem != 16 {
+		t.Fatalf("otpm remaining after 31 s = %d, want 16", d.State.OutputTokensRem)
+	}
+}
+
+// testOTPMDebtPeek: a 429 by rpm reports the otpm unit in debt as 0.
+func testOTPMDebtPeek(t T, s limits.Store) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{RPM: 1, OTPM: 300})
+	mustAllow(t, checkAt(t, s, now, 0, ks), "first request")
+	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, ActualOutput: 500, Status: 200})
+	d := checkAt(t, s, now, 0, ks)
+	mustDeny(t, d, keyEnt, "rpm", "second request in the same instant")
+	if st := d.State; st.OutputTokensLimit != 300 || st.OutputTokensRem != 0 || st.TokensRemaining != 0 {
+		t.Fatalf("otpm in debt on rpm denial: %+v", st)
+	}
+}
+
+// testOTPMSequence (report 485): outputs of 600 against otpm 10000 in the
+// same instant: 16 leave 400, the 17th is admitted and leaves -200, the 18th
+// is denied.
+func testOTPMSequence(t T, s limits.Store) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{OTPM: 10000})
+	ok := 0
+	for range 20 {
+		d := checkAt(t, s, now, 0, ks)
+		if d.State.OutputTokensRem < 0 {
+			t.Fatalf("negative otpm remaining: %+v", d.State)
+		}
+		if !d.Allowed {
+			mustDeny(t, d, keyEnt, "otpm", "bucket exhausted")
+			break
+		}
+		ok++
+		finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, ActualOutput: 600, Status: 200})
+	}
+	if ok != 17 {
+		t.Fatalf("allowed %d responses of 600 under otpm 10000, want 17", ok)
+	}
 }
 
 func testRPD(t T, s limits.Store) {

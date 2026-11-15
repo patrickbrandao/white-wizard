@@ -50,7 +50,9 @@ if give > 0 then
 end
 if otpm > 0 then
   local bk = bucket(hmap(KEYS[2]), 'otpm', now, otpm, otpm / 60)
-  if bk.t >= out then bk.t = bk.t - out end
+  -- Always debit what was generated (spec 010): the balance may go negative
+  -- and the refill pays the debt; check denies while it is below 1.
+  bk.t = bk.t - out
   redis.call('HSET', KEYS[2], 'otpm:t', f6(bk.t), 'otpm:ts', bk.ts, 'otpm:cap', fg(bk.cap), 'otpm:rate', fg(bk.rate))
   if redis.call('PTTL', KEYS[2]) < 120000 then redis.call('PEXPIRE', KEYS[2], 120000) end
 end

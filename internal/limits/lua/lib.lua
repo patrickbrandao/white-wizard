@@ -277,11 +277,13 @@ local function eval(k, A, b, now, ep, eo, cached, ms, ST)
     end
     p.b.itpm, p.taken[4] = bk, inp
   end
-  -- otpm: headroom only; output is taken in finish.
+  -- otpm: headroom only; output is taken in finish, which may leave the
+  -- balance negative (debt): never report it below 0, and wait until it is
+  -- back to 1 (at least 1s).
   if otpm > 0 then
     local bk = bucket(tb, 'otpm', now, otpm, otpm / 60)
-    ST[9], ST[10], ST[6] = otpm, fl(bk.t), fl(otpm_reset(tpm, itpm, ST, reset_ms(bk)))
-    if bk.t < 1 then return false, deny('otpm', 1000, 'acc'), p end
+    ST[9], ST[10], ST[6] = otpm, fl(maxn(0, bk.t)), fl(otpm_reset(tpm, itpm, ST, reset_ms(bk)))
+    if bk.t < 1 then return false, deny('otpm', maxn((1 - bk.t) / bk.rate * 1000, 1000), 'acc'), p end
     p.b.otpm = bk
   end
   -- daily windows (retry computed by the client: until next UTC midnight)

@@ -105,7 +105,9 @@ func Parse(data []byte) (*Config, error) {
 			return nil, err
 		}
 		if err := yaml.UnmarshalWithOptions(data, c, yaml.Strict()); err != nil {
-			return nil, fmt.Errorf("config: %w", err)
+			// Position and message only: the source excerpt may show
+			// secrets (a patch decodes the unmasked effective config).
+			return nil, fmt.Errorf("config: %s", yaml.FormatError(err, false, false))
 		}
 		c.raw = raw
 	}

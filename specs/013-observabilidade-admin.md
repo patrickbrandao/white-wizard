@@ -43,6 +43,7 @@ Métricas Prometheus, API admin, logs, tracing e dashboard embutido (seção 10)
 - [specs/decisions/0027-formas-finais-dos-recursos-importados.md](decisions/0027-formas-finais-dos-recursos-importados.md)
 - [specs/decisions/0050-baldes-de-latencia-e-percentis-do-admin-stats.md](decisions/0050-baldes-de-latencia-e-percentis-do-admin-stats.md)
 - [specs/decisions/0074-assinatura-oauth-e-cliente-claude-code.md](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 5: `logging.sample`, `logging.http` e `metrics.enabled` sem efeito)
 
 ## Comportamento
 
@@ -98,7 +99,7 @@ Tudo que o simulador decide (latência sorteada, erro injetado, passo de cenári
 | `POST /admin/chaos` | Liga um evento pontual: `{"type": "overloaded", "duration": "30s", "models": ["*"]}` |
 | `GET /admin/requests?last=100` | Últimas N requisições com decisões tomadas (modo `debug`) |
 
-**Logs.** JSON estruturado (`slog`), um registro por requisição com `request_id`, modelo, chave, status, cenário/passo, latências sorteadas, erro injetado, bytes. Registro com erro leva `error` (tipo) e `chaos` com a camada que decidiu o erro ([009](009-erros-e-caos.md) "Camadas"): `profile` (perfil global, de modelo ou de chave), `step` (passo de cenário), `header` (headers `x-wwz-chaos-*` mudaram o perfil resolvido) ou `admin` (`POST /admin/chaos` ou `/admin/chaos/next`); vazio quando o erro não veio do caos (limite, validação). Os nomes de campos do log são informativos, não contrato público versionado. Nível `debug` inclui corpo da requisição (sem a chave). `log_sample: 0.01` registra 1 % sob carga.
+**Logs.** JSON estruturado (`slog`), um registro por requisição com `request_id`, modelo, chave, status, cenário/passo, latências sorteadas, erro injetado, bytes. Registro com erro leva `error` (tipo) e `chaos` com a camada que decidiu o erro ([009](009-erros-e-caos.md) "Camadas"): `profile` (perfil global, de modelo ou de chave), `step` (passo de cenário), `header` (headers `x-wwz-chaos-*` mudaram o perfil resolvido) ou `admin` (`POST /admin/chaos` ou `/admin/chaos/next`); vazio quando o erro não veio do caos (limite, validação). Os nomes de campos do log são informativos, não contrato público versionado. Nível `debug` inclui corpo da requisição (sem a chave). A amostragem de logs (`logging.sample`, por exemplo `0.01` para registrar 1 % sob carga) e `logging.http`: não implementado nesta versão, as chaves são aceitas com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5); `metrics.enabled: false` também (as métricas são sempre coletadas e servidas).
 
 **Cliente falsificado ([ADR 0074](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)).** A recusa do modo estrito (spec 020) gera o registro de log da requisição com `error: forged_request`, `client_verification_reason` (o `reason`) e `client_verification_detail` (o detalhe, até 200 bytes), e o evento `error` do `ev:stream` com `error: forged_request`, `status: 403` e `fields.reason` = o `reason` (sem `denied`, que é só de limite; contrato em [asyncapi.yaml](../eventbus/valkey/asyncapi.yaml)). Nada vai ao store além do evento.
 

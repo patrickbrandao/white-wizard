@@ -188,8 +188,9 @@ func (c *Config) Promotion(tier string, u PromotionUsage) (next string, ok bool)
 }
 
 // Warnings lists the legacy forms Validate translated (ADR 0048), the
-// accounts[] and projects[] entries no key refers to and the latency
-// profiles whose load_factor cannot act: valid, but probably a mistake.
+// accounts[] and projects[] entries no key refers to, the latency profiles
+// whose load_factor cannot act and the keys that are accepted and have no
+// effect in this version (inertWarnings): valid, but probably a mistake.
 func (c *Config) Warnings() []string {
 	accts, projs := map[string]bool{}, map[string]bool{}
 	for _, k := range c.Keys {
@@ -207,7 +208,8 @@ func (c *Config) Warnings() []string {
 			w = append(w, fmt.Sprintf("config: projects[%d] %q is not referenced by any key", i, p.ID))
 		}
 	}
-	return append(w, c.loadFactorWarnings()...)
+	w = append(w, c.loadFactorWarnings()...)
+	return append(w, c.inertWarnings()...)
 }
 
 // loadFactorWarnings names the latency profiles, named and inline, with a

@@ -91,6 +91,7 @@ func (s *Server) Reload() (*config.Config, error) {
 		return nil, err
 	}
 	s.log.Info("admin: configuration reloaded from file", "path", s.opts.ConfigPath)
+	s.logWarnings(c)
 	return c, nil
 }
 
@@ -131,7 +132,16 @@ func (s *Server) Patch(patch []byte) (*config.Config, error) {
 		return nil, err
 	}
 	s.log.Info("admin: configuration patched")
+	s.logWarnings(c)
 	return c, nil
+}
+
+// logWarnings logs the warnings of a configuration just applied, as the
+// boot does (legacy forms, unreferenced entries, keys without effect).
+func (s *Server) logWarnings(c *config.Config) {
+	for _, w := range c.Warnings() {
+		s.log.Warn(w)
+	}
 }
 
 // WatchSIGHUP reloads the configuration file on every SIGHUP until ctx ends.

@@ -10,8 +10,9 @@ O que sobra de tempo por requisição é o do servidor, não o do modelo simulad
 - Chave sem `limits` (0 = sem limite de rpm, tpm nem concorrência) e
   `server.max_rps: 0` (sem proteção global).
 - `errors: none` (`rate: 0`) e geração mínima: 16 tokens, sem raciocínio, sem tool calls.
-- `reuseport: true` (um listener por CPU), `metrics.enabled: false` e
-  `logging.level: error`: menos trabalho fora do caminho da resposta.
+- `reuseport: true` (um listener por CPU) e `logging.level: error`: menos
+  trabalho fora do caminho da resposta. O `/metrics` continua
+  publicado: as métricas não se desligam nesta versão.
 - O `wwz-load` do perfil de vazão (malha fechada: N conexões, cada uma envia a
   próxima requisição ao terminar a anterior) e o relatório JSON da spec 015.
 

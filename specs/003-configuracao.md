@@ -35,6 +35,7 @@ Schema YAML, variáveis `WWZ_*`, recarga e precedência de parâmetros (seção 
 - [ ] `models[].deprecated_at`/`retires_at` fora de `YYYY-MM-DD`, `retires_at` anterior a `deprecated_at` ou chave de `models[].extra` desconhecida de todos os dialetos do modelo: boot abortado, recarga recusada e `wwz validate` com erro que cita `models[i]`
 - [ ] Campos do OpenCode ([ADR 0072](decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md)) inválidos tornam a configuração inválida no boot, na recarga e em `wwz validate`, com o caminho: `keys[].key: public` com o `opencode` montado; `tiers.<n>.plan` fora de `go`/`go-plus`/`go-teams`/`none`; `quota_usd.models` ou `spend_monthly_models_usd` com modelo desconhecido, prefixo diferente de `opencode/`/`opencode-go/` ou valor < 0; `pricing.multipliers[j]` sem `when`, com condição desconhecida ou `factor` ≤ 0; `pricing.overrides[j]` sem `when`, sem preço ou com `context` fora de `overrides`; `models[].catalogs` com catálogo desconhecido, em modelo fora do catálogo do `opencode` ou com `allowance_factor` fora de `opencode-go` ou < 0; `models[].catalogs.<c>.context_window` ou `max_output` ≤ 0; chave de `models[].catalogs.<c>.extra` que nenhum dialeto do modelo tem; `drivers[].options.free_requests_per_day` que não é inteiro ≥ 1; `drivers[].options.console_key` que não é label de `keys[]`
 - [ ] Opções do `anthropic` da [ADR 0074](decisions/0074-assinatura-oauth-e-cliente-claude-code.md) inválidas tornam a configuração inválida no boot, na recarga e em `wwz validate`, com o caminho: `drivers[i].options.oauth_key` que não é label de `keys[]`, `oauth_plan` fora de `pro`/`max_5x`/`max_20x`/`team`/`enterprise`, `client_verification` fora de `off`/`claude-code`; as três são recusadas como opção desconhecida em qualquer outro driver; sem elas o `anthropic` se comporta como antes
+- [ ] Cada chave da tabela "Chaves aceitas sem efeito" com valor diferente do padrão gera aviso em `wwz validate`, no boot, na recarga e no patch do `POST /admin/config`, e nenhum aviso com o valor padrão; `abuse.ladder[].action` fora de `warn`, `throttle`, `suspend`, `block` e `ban` torna a configuração inválida com o caminho (`config: abuse.ladder[i].action must be one of …`)
 - [ ] Configuração sem nenhum campo novo da ADR 0072 continua válida e com o mesmo significado de antes (todo campo é opcional; plano ausente = `go`; `pricing` ausente não é gratuito)
 
 ## Fora de escopo
@@ -53,6 +54,7 @@ Schema YAML, variáveis `WWZ_*`, recarga e precedência de parâmetros (seção 
 - [specs/decisions/0051-limites-na-conta-e-promocao-de-tier.md](decisions/0051-limites-na-conta-e-promocao-de-tier.md)
 - [specs/decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md](decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md)
 - [specs/decisions/0074-assinatura-oauth-e-cliente-claude-code.md](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 5: chaves aceitas sem efeito)
 
 ## Comportamento
 
@@ -224,6 +226,29 @@ Os campos de `keys[]` são `key`, `label` (padrão `key-<n>`, n a partir de 1), 
 **Bloco `errors` e `outages`.** O bloco `errors:` da raiz tem só `outages` (lista de janelas de indisponibilidade que valem para toda requisição); `outages` também existe em `profiles.errors.<nome>` e no `errors` inline de um modelo. Campos de cada janela: `schedule` (cron de seis campos com segundos, obrigatório), `duration` (> 0, obrigatório), `type` (padrão `overloaded`; tipo injetável da spec 009), `rate` (0–100, padrão 100), `timezone` (IANA, padrão UTC) e `drivers` (nomes de `drivers[]`; vazio = todos). As janelas de raiz, modelo, chave (via perfil de `keys[].errors`) e perfil de `x-wwz-chaos-profile` se somam, em vez de seguir a precedência abaixo; semântica, precedência e sintaxe do cron em [009](009-erros-e-caos.md). Qualquer campo inválido torna a configuração inválida com o caminho da janela (`config: errors.outages[0]: schedule: ...`), no boot, na recarga e em `wwz validate`.
 
 **`generation.mode` e `dataset_path` ([ADR 0068](decisions/0068-lote-de-specs-da-auditoria-do-done.md)).** `generation.mode` (inline ou via perfil) aceita `random` (padrão quando ausente), `echo`, `lorem`, `dataset`, `template` e `json` (spec 007); outro valor torna a configuração inválida (`config: models[x].generation.mode: unknown mode "y"`), no boot, na recarga e em `wwz validate`. `mode: dataset` exige `dataset_path` (arquivo `.jsonl` legível; ver spec 007); sem ele, ou com o arquivo ilegível ou malformado, a configuração é inválida. `dataset_path` com outro modo é aceito e ignorado.
+
+**Chaves aceitas sem efeito ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5).** O YAML é estrito, mas as chaves abaixo são aceitas e nada as lê. Para cada uma vale: não implementado nesta versão: a chave é aceita com aviso. Com valor diferente do padrão, cada uma gera um aviso `config: <caminho> is accepted but has no effect in this version (<motivo>)` em `wwz validate`, no boot, na recarga do arquivo (SIGHUP e `POST /admin/config` vazio) e no patch do `POST /admin/config` (os três últimos no log); a configuração continua válida. Remover uma delas do schema é mudança incompatível do contrato do YAML (spec 002).
+
+| Chave | Padrão (sem aviso) | O que acontece |
+| --- | --- | --- |
+| `geo.blocked_cidrs` | vazio | Nenhuma requisição é recusada por origem (spec 006, geobloqueio) |
+| `vars` (raiz) | vazio | Os templates leem o `vars` do cenário (spec 011) |
+| `abuse.strike_invalid_key`, `abuse.shared_key_ips` | ausente, 0 | Só `abuse.strike_429` gera strikes (spec 012) |
+| `abuse.ladder[].pct` | 0 | O degrau usa só `action` e `duration`; todo degrau `throttle` também avisa que age como `suspend` (spec 012) |
+| `abuse.ladder[].duration` com `warn` ou `ban` | 0 | Essas ações não têm prazo |
+| `scenarios.conversation_id` | `header` | A conversa vem sempre do header `x-wwz-conversation-id` (ou sinônimo) e, sem ele, do hash (spec 017, I11) |
+| `scenarios.on_no_match` | `fallback` | Vale o `on_no_match` de cada cenário |
+| `metrics.enabled` | `true` | `false` não desliga nada: as métricas são coletadas e o `/metrics` publicado (spec 013) |
+| `logging.sample` | 1 | Todo registro sai; não há amostragem (spec 013) |
+| `logging.http` | `false` | Nenhum log HTTP extra |
+| `max_queue` de `limits` (`tiers`, `accounts[]`, `projects[]`, `keys[]`) | 0 | A espera de `on_limit: queue` não tem tamanho de fila; a fila do modelo é `max_queue` do perfil de latência (spec 010) |
+| `queue_timeout` do perfil de latência | 0 | A fila do modelo não tem prazo (spec 010); o `queue_timeout` de `limits` funciona |
+| `moderation.category` do perfil de erros | vazio | A recusa não traz categoria |
+| `reasoning_field` do perfil de geração | vazio | O formato vem de `drivers[].options.reasoning_field`; o valor do perfil só é conferido contra os drivers, como acima (spec 007) |
+| `interleaved_thinking` do perfil de geração | `false` | Não há raciocínio intercalado (spec 007) |
+| `tool_calls.skip_validation` do perfil de geração | `false` | Os argumentos gerados seguem o schema como sempre |
+
+As chaves de perfil valem em `profiles.<tipo>.<nome>` e nos perfis inline de `models[]`, e o aviso cita o caminho (`profiles.latency.lenta.queue_timeout`, `models[x].generation.interleaved_thinking`). Um teste por reflexão sobre as tags `yaml` de `internal/config` exige que todo campo novo tenha leitor ou entre nesta lista.
 
 **Perfil de erros: nomes e pesos ([ADR 0059](decisions/0059-lote-da-rodada-5-achados-de-spec.md)).** Cada nome em `types` é um tipo injetável antes do primeiro byte e cada nome em `mid_stream_types` é um tipo do meio do stream (spec 009); nome desconhecido torna a configuração inválida (`config: profiles.errors.flaky.types[1]: unknown error type "x"`; `mid_stream_types[i]` → `unknown mid-stream type`). `weights` é um mapa tipo → peso: toda chave está em `types` (com `types` vazio, na lista padrão de 8 tipos da spec 009) e todo peso é > 0 e finito; tipo de `types` sem peso pesa 1. `models[].generation.reasoning_field` (inline ou via perfil) segue a regra de `drivers[].options.reasoning_field` para cada driver montado que serve o modelo (spec 007): valor fora da lista, ou diferente de `hidden` num driver `openai`/`azure` que serve o modelo, torna a configuração inválida.
 

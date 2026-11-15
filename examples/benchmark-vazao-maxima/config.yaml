@@ -41,8 +41,5 @@ profiles:
       reasoning_tokens: { min: 0, max: 0, probability: 0 }
       tool_calls: { probability: 0 }
 
-metrics:
-  enabled: false # menos trabalho por requisição
-
 logging:
   level: error # só falhas; nenhuma linha por requisição

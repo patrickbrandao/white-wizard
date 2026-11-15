@@ -35,6 +35,7 @@ Cruzamento das pesquisas externas com a especificação e os 24 recursos que ent
 - [specs/decisions/0001-decisoes-iniciais.md](decisions/0001-decisoes-iniciais.md)
 - [0026](decisions/0026-precedencia-chave-sobre-modelo.md) (I3), [0027](decisions/0027-formas-finais-dos-recursos-importados.md) (I2, I5, I8, I10, I12, I13, I16, I22, I23, I24), [0043](decisions/0043-drivers-gemini-e-azure.md) (I17, I18; substitui a [0028](decisions/0028-gemini-e-azure-fora-do-mvp.md))
 - [0034](decisions/0034-contrato-do-wwz-tools.md) (`wwz-tools`), [0035](decisions/0035-wwz-drift-comparacao-de-forma.md) (I24, `wwz-drift check`), [0049](decisions/0049-formas-reais-do-primeiro-drift.md) (sondas, `/models` por item, SSE alinhado)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 5: I11 `conversation_id`)
 
 ## Comportamento
 
@@ -58,7 +59,7 @@ Das \~70 capacidades levantadas nas cinco pesquisas, 41 já estavam cobertas pel
 | I8 | Ids de tool call decodificáveis (`call_<cenário>_<passo>_<n>_<nonce>`, `toolu_…` nas rotas Messages), para o próximo turno identificar o passo pelo id; `native` devolve o id real do driver | chaliy/llmsim | 9 | `tool_call_id_format: encoded \| native` no cenário (padrão `encoded`, ADR 0027) |
 | I9 | Tool placeholder por classe: `tool: any \| any_read \| any_write` escolhendo entre as tools do request; 400 quando o passo nomeia tool não oferecida | chaliy/llmsim | 9 | `name` em `tool_calls[]` do passo |
 | I10 | Seleção de cenário por marcador na mensagem `[[wwz:nome seed=N speed=N]]` (apelidos `[[sim:` e `[[llmsim:`) e por model id `<modelo>-scenario-<nome>` | chaliy/llmsim | 9 | `scenarios.select: [header, metadata, marker, model_suffix, match]` |
-| I11 | Conversa identificada por header `x-wwz-conversation-id` além do hash da 1.ª mensagem; `POST /admin/conversations/reset` | fakellm | 9 | `scenarios.conversation_id: header \| hash` |
+| I11 | Conversa identificada por header `x-wwz-conversation-id` além do hash da 1.ª mensagem; `POST /admin/conversations/reset` | fakellm | 9 | `scenarios.conversation_id: header \| hash`; a escolha entre `header` e `hash` é um recurso não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5): vale sempre o header e, sem ele, o hash |
 | I12 | Predicados de conversa adicionais: `latest_message_role`, `tool_result_for: <tool>`, `semantic_match` (cosseno lexical sobre palavras, sem embeddings, ADR 0027) | MockServer | 9 | campos em `expect` |
 | I13 | Turno misto (passo com `content` e `tool_calls`), `on_exhausted: repeat_last \| error \| fallback`, `step_limit` (guarda contra loop); `repeat_last` = último passo do arquivo (ADR 0027) | chaliy/llmsim, ManagedCode | 9 | campos do cenário |
 | I14 | Timeline explícita de resposta (sequência de eventos `text`, `reasoning`, `tool_call`, `usage`, `ping`, `error`, `finish`) exposta em YAML para cenários avançados | zerob13 | 9, 17 | `timeline: [...]` no passo, mapeado 1:1 em `core.StreamWriter`; `usage` sem frame próprio (vai no `finish`), eventos após `finish` ignorados, `error` vira a resposta no não-stream, só placeholders simples no texto (spec 011) |

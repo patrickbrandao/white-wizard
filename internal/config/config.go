@@ -640,9 +640,9 @@ type StrikeRule struct {
 
 // LadderStep is one rung of the escalation.
 type LadderStep struct {
-	Action   string        `yaml:"action"` // warn | throttle | suspend | ban
+	Action   string        `yaml:"action"` // one of LadderActions
 	Duration time.Duration `yaml:"duration"`
-	Pct      float64       `yaml:"pct"`
+	Pct      float64       `yaml:"pct"` // accepted, no effect (inert.go)
 }
 
 // ScenariosConfig points at scenario files.
@@ -794,6 +794,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateAccounts(); err != nil {
+		return err
+	}
+	if err := c.Abuse.validateLadder(); err != nil {
 		return err
 	}
 	for i, k := range c.Keys {

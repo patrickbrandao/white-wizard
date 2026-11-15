@@ -419,7 +419,29 @@ errors:
 - `usage.extended` (padrão `false`): liga o header `x-wwz-input-breakdown`.
 - `metrics`: `max_series` (padrão 5 000 por métrica) e `vllm_mirror` (padrão `false`), ambos lidos só no boot ([spec 013](../specs/013-observabilidade-admin.md)).
 - `resilience.max_reports` em [0, 10 000] (0 = padrão 100).
-- `abuse`, `geo`, `logging`, `vars`: tipos em `internal/config/config.go`, detalhes nas specs de cada área.
+- `abuse`: `enabled`, `strike_429` (`{count, window}`), `ladder`, `ban_after_strikes` e `strike_ttl` ([spec 012](../specs/012-estado-valkey.md)). Cada degrau de `ladder` tem `action` e `duration`: `warn` não faz nada (só conta), `suspend` e `block` suspendem a entidade por `duration` (1 minuto sem ela), `throttle` age como `suspend` nesta versão e `ban` bane; outro valor de `action`, inclusive vazio, torna a configuração inválida (`config: abuse.ladder[i].action must be one of warn, throttle, suspend, block, ban, got "x"`).
+- `logging`: `level` e `format` (`json` ou `text`).
+
+### Chaves aceitas sem efeito
+
+O YAML é estrito, mas estas chaves são aceitas e não fazem nada nesta versão (recurso não implementado nesta versão: a chave é aceita com aviso, [ADR 0077](../specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5). Com valor diferente do padrão, `wwz validate`, o boot, a recarga e o `POST /admin/config` avisam `config: <caminho> is accepted but has no effect in this version (<motivo>)`; a configuração continua válida.
+
+| Chave | O que acontece |
+| --- | --- |
+| `geo.blocked_cidrs` | Nenhuma requisição é recusada por origem (não existe `blocked_countries`) |
+| `vars` (raiz) | Os templates leem o `vars` do cenário |
+| `abuse.strike_invalid_key`, `abuse.shared_key_ips` | Só `strike_429` gera strikes |
+| `abuse.ladder[].pct`; `duration` com `warn` ou `ban` | O degrau usa só `action` e `duration`; um degrau `throttle` suspende, como `suspend`, e também avisa |
+| `scenarios.conversation_id` diferente de `header` | A conversa vem sempre do header `x-wwz-conversation-id` e, sem ele, do hash |
+| `scenarios.on_no_match` diferente de `fallback` | Vale o `on_no_match` de cada cenário |
+| `metrics.enabled: false` | As métricas continuam coletadas e o `/metrics` publicado |
+| `logging.sample` diferente de 1, `logging.http: true` | Não há amostragem nem log HTTP extra |
+| `max_queue` de `limits` | A espera de `on_limit: queue` não tem tamanho de fila (a fila do modelo é `max_queue` do perfil de latência) |
+| `queue_timeout` do perfil de latência | A fila do modelo não tem prazo (o `queue_timeout` de `limits` funciona) |
+| `moderation.category` (perfil de erros) | A recusa não traz categoria |
+| `reasoning_field`, `interleaved_thinking` e `tool_calls.skip_validation` (perfil de geração) | O formato do raciocínio vem de `drivers[].options.reasoning_field` (o do perfil só é conferido); não há raciocínio intercalado; os argumentos seguem o schema |
+
+As chaves de perfil valem em `profiles.*` e nos perfis inline de `models[]`.
 
 ## Variáveis de ambiente e flags
 

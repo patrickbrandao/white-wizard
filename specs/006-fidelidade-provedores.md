@@ -91,10 +91,10 @@ Nenhum dos quatro provedores limita por chave de API nem por IP: todos contam po
 | Tiers com upgrade automático por compras ou histórico | `tiers:` com `promote_when: {purchased_usd, age_days, requests}` avaliado no Valkey |
 | Evaluation tier para contas novas | `tiers.new_account: evaluation` com limites reduzidos por `age_days` |
 | Chave vazada → desativação imediata | `POST /admin/leak` → `ban:key` + 401 no dialeto do driver |
-| Escada aviso → throttle → suspensão → ban | `abuse.ladder: [warn, throttle(pct), suspend(duration), ban]` com `strikes` no Valkey |
+| Escada aviso → throttle → suspensão → ban | `abuse.ladder: [warn, throttle(pct), suspend(duration), ban]` com `strikes` no Valkey. `throttle(pct)` como limite reduzido — não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5). Um degrau `throttle` suspende a entidade por `duration`, como `suspend`, e `pct` não tem efeito (semântica das ações na spec 012) |
 | `safety_identifier` bloqueado individualmente | Entidade `user` = hash de `safety_identifier`/`user`/`x-opencode-session`; `ban:user` responde "identifier blocked" |
 | Recusa como 200 | \`moderation: {mode: finish\_reason |
-| Geobloqueio | `geo: {blocked_countries: [...]}` com GeoIP opcional → 403 no dialeto |
+| Geobloqueio | Intenção: `geo: {blocked_countries: [...]}` com GeoIP opcional → 403 no dialeto. Não implementado nesta versão: o schema tem só `geo.blocked_cidrs`, e a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5); nenhuma requisição é recusada por origem, e `geo.blocked_countries` é recusada como campo desconhecido |
 | Headers de reset em formatos diferentes | Driver formata: duração Go, RFC 3339, segundos |
 | Erros mid-stream em formatos diferentes | `core.StreamWriter.Error` traduzido por driver (seção 17) |
 

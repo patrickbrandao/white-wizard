@@ -44,6 +44,7 @@ Entidades, esquema de chaves, scripts de avaliação, política de abuso e opera
 - [specs/decisions/0051-limites-na-conta-e-promocao-de-tier.md](decisions/0051-limites-na-conta-e-promocao-de-tier.md)
 - [specs/decisions/0055-contrato-da-responses-api.md](decisions/0055-contrato-da-responses-api.md)
 - [specs/decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md](decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md)
+- [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 5: ações da escada e gatilhos não implementados)
 
 ## Comportamento
 
@@ -76,14 +77,27 @@ Os índices de status (`idx:status:banned|suspended|limited`) significam "tem a 
 | Gatilho | Ação padrão | Configurável |
 | --- | --- | --- |
 | N respostas 429 em M minutos para a mesma chave | `block` temporário com backoff exponencial (1 min, 5 min, 30 min, 6 h) | limiar, sequência |
-| N chaves inválidas do mesmo IP em M minutos | `block` do IP por 1 h | limiar, duração |
-| Mesma chave de mais de N IPs distintos em 1 h | `block` da chave e marcação `shared_key` | limiar |
+| N chaves inválidas do mesmo IP em M minutos | `block` do IP por 1 h | limiar, duração (`abuse.strike_invalid_key`; não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5)) |
+| Mesma chave de mais de N IPs distintos em 1 h | `block` da chave e marcação `shared_key` | limiar (`abuse.shared_key_ips`; não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5)) |
 | Chave marcada como vazada (`POST /admin/leak`) | `ban` da chave, `block` da conta até rotação | — |
 | Strikes acumulados ≥ N em 30 dias | `ban` permanente da conta | limiar |
 | Conteúdo sinalizado (simulado por `moderation_flag_probability`) | strike + resposta 403/`content_filter` | probabilidade |
 | Saldo negativo | `limited` até crédito | — |
 
+Nesta versão só o gatilho de 429 (`abuse.strike_429`) gera strikes e sobe a escada; os gatilhos de chave inválida e de IPs distintos estão marcados acima.
+
 **Escada de abuso (`abuse.ladder`, task 250, ADR 0060).** O degrau aplicado é `strikes − strike_429.count` (índice 0 = `ladder[0]`) para o número de strikes da janela, limitado ao último degrau, que se repete: o strike que alcança `strike_429.count` abre o primeiro degrau, cada strike seguinte sobe um. `ban_after_strikes` bane qualquer que seja o degrau; sem `ladder`, o bloqueio é de 1 minuto. `unblock` (manual ou por expiração) **mantém** os strikes, de modo que a escalada continua de onde parou; só `reset` com `scope: ["strikes"]` os perdoa. O bloqueio e o ban da escada guardam `by = abuse-ladder` e `reason = "abuse ladder: <ação>"` ou `"abuse ladder: <n> strikes"` no store (visíveis em `until`/`reason` da API admin e do painel), mas o motivo **nunca chega ao cliente**: o 403 sai com o texto de conta suspensa do provedor (por exemplo, o do OpenRouter), igual a um bloqueio real.
+
+**Ações da escada** ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5). `abuse.ladder[].action` é uma destas; outro valor, inclusive vazio, torna a configuração inválida no boot, na recarga, em `POST /admin/config` e em `wwz validate` (`config: abuse.ladder[i].action must be one of warn, throttle, suspend, block, ban, got "x"`):
+
+| Ação | Efeito |
+| --- | --- |
+| `warn` | Nada: o degrau só conta (o strike já foi registrado). `duration` não tem efeito e gera aviso |
+| `suspend`, `block` | Bloqueia a entidade por `duration` (1 minuto sem ela): 403 de conta suspensa no dialeto do driver, `reason = "abuse ladder: <ação>"` |
+| `throttle` | O mesmo que `suspend` nesta versão. `throttle(pct)` como limite reduzido por `pct` — não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5): todo degrau `throttle` gera o aviso `config: abuse.ladder[i]: action throttle suspends the entity for duration, like suspend, in this version; pct is accepted but has no effect` |
+| `ban` | Bane a entidade (sem prazo; `duration` não tem efeito e gera aviso) |
+
+`pct` em degrau de outra ação também gera aviso (`abuse.ladder[i].pct is accepted but has no effect in this version`).
 
 Bloqueio (manual ou da política de abuso) devolve 403 de conta suspensa no dialeto do driver (`account_suspended`), **sem** `retry-after`: provedores reais não mandam esse header em 403 e os SDKs não retentam 403; o fim do bloqueio fica visível em `until` na API admin e no painel. Banimento devolve 401/403 com mensagem de conta desativada no dialeto do driver (seção 16 detalha o que cada provedor faz). Tudo pode ser aplicado e desfeito manualmente pelo painel ou por `/admin/entities/{tipo}/{id}`.
 

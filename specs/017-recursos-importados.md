@@ -198,7 +198,7 @@ Normativo ([ADR 0035](decisions/0035-wwz-drift-comparacao-de-forma.md)). Impleme
 | `--probes LISTA` | todas | Subconjunto de `models,chat,chat_stream,error_auth,error_model,responses,responses_stream`. As duas últimas (`POST` da Responses sem e com stream, mesmo prompt e `max_output_tokens`; ADR 0055, task 239) valem nos provedores com rota Responses (`openai`, `openrouter`, `opencode`, `azure`); nos demais (`anthropic`, `gemini`, `opencode-google`) saem `skipped` com o motivo `not_supported` |
 | `--ignore ARQ` | — | YAML com divergências aceitas, somadas à lista embutida: `[{provider, probe, kind, path, reason}]` (`reason` obrigatório) |
 | `--budget-file ARQ` | `tmp/real-spend.json` | Gasto acumulado por provedor |
-| `--budget-usd N` | `20` | Teto por provedor ([ADR 0042](decisions/0042-fidelidade-total-ao-provedor-real.md), que sobe o teto da ADR 0014) |
+| `--budget-usd N` | `20` | Teto por provedor ([ADR 0042](decisions/0042-fidelidade-total-ao-provedor-real.md), que sobe o teto da ADR 0014); `0` = não gastar (todo provedor que iria ao real sai `skipped` com o motivo `budget_exhausted`, sem nenhuma chamada); `NaN`, `Inf` e negativo são uso inválido (código 2) |
 | `--timeout D` | `60s` | Teto por sonda |
 | `--save-raw DIR` | — | Grava as respostas brutas (sem headers de autenticação) para depuração; `DIR` precisa estar sob `tmp/` |
 | `--output text\|json` | `text` | Formato do relatório |
@@ -255,8 +255,9 @@ Divergências que constam da lista de ignorados (embutida ou `--ignore`) aparece
 
 ### Orçamento e segredos
 
-- Antes de cada provedor, o `check` lê `--budget-file` (`{"<provedor>": {"usd", "calls", "updated"}}`; arquivo ausente = zero). Com `usd ≥ --budget-usd`, o provedor sai `skipped` com o motivo `budget_exhausted`. Depois de cada sonda paga, soma o custo estimado (usage × tabela de preços em `internal/drift`; modelo sem preço = US$ 0,01 por chamada) e regrava o arquivo de forma atômica.
+- Antes de cada provedor, o `check` lê `--budget-file` (`{"<provedor>": {"usd", "calls", "updated"}}`; arquivo ausente = zero). Com `usd ≥ --budget-usd`, o provedor sai `skipped` com o motivo `budget_exhausted`. Depois de cada sonda paga, soma o custo estimado (usage da resposta, lido dos eventos SSE nas sondas `chat_stream` e `responses_stream`, × tabela de preços em `internal/drift`; modelo sem preço = US$ 0,01 por chamada) e regrava o arquivo de forma atômica.
 - A chave nunca aparece em stdout, stderr, relatório, `--save-raw` nem nas mensagens de erro; nelas é trocada por `***`.
+- O `wwz-drift` (`check` e `record`) não segue redirecionamentos, nem com `Client` injetado na API: um `3xx` é a resposta comparada (divergência `status_mismatch` contra o wwz) e a chave real nunca vai a outro destino ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 20).
 
 ### Relatório e códigos de saída
 

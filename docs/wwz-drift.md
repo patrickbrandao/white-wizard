@@ -21,13 +21,14 @@ As chaves reais nunca entram no repositório nem em arquivo do projeto. O `check
 
 O arquivo padrão ausente não é erro. Ausente ou ilegível quando passado explicitamente com `--keys-file`, dá código 1. Provedor sem chave sai `skipped` com o motivo `no_key`.
 
-A chave nunca aparece em stdout, stderr, relatório, `--save-raw` nem em mensagens de erro: é trocada por `***`. No CI (`.github/workflows/drift.yml`), as chaves vêm dos secrets do repositório, configurados pelo mantenedor, nunca por um agente.
+A chave nunca aparece em stdout, stderr, relatório, `--save-raw` nem em mensagens de erro: é trocada por `***`. O `wwz-drift` não segue redirecionamentos: um `3xx` do real (ou do wwz) é a resposta comparada (sai como divergência `status_mismatch`), e a chave nunca vai a outro destino. No CI (`.github/workflows/drift.yml`), as chaves vêm dos secrets do repositório, configurados pelo mantenedor, nunca por um agente.
 
 ## Orçamento
 
 - Teto de **US$ 20 por provedor** (`--budget-usd`, [ADR 0042](../specs/decisions/0042-fidelidade-total-ao-provedor-real.md)), acumulado em `tmp/real-spend.json` (`--budget-file`), o mesmo arquivo da gravação de fixtures. O formato é `{"<provedor>": {"usd", "calls", "updated"}}`; arquivo ausente = gasto zero.
 - Antes de cada provedor, o `check` lê o arquivo. Com `usd ≥ --budget-usd`, o provedor sai `skipped` com o motivo `budget_exhausted`.
-- Depois de cada sonda paga (`chat`, `chat_stream`, `responses`, `responses_stream`), soma o custo estimado (usage × tabela de preços de `internal/drift`; modelo sem preço = US$ 0,01 por chamada) e regrava o arquivo de forma atômica. As sondas usam `max_tokens: 16` (`opencode`: 256, para o modelo terminar o raciocínio e responder, senão o `finish_reason` do real varia entre `length` e `stop`), cerca de US$ 0,0001 cada.
+- `--budget-usd 0` não gasta nada: todo provedor que iria ao real sai `skipped` com o motivo `budget_exhausted`, sem nenhuma chamada ao real. `NaN`, `Inf` e valor negativo são recusados com código 2.
+- Depois de cada sonda paga (`chat`, `chat_stream`, `responses`, `responses_stream`), soma o custo estimado (usage da resposta, lido também dos eventos SSE nas sondas com stream, × tabela de preços de `internal/drift`; modelo sem preço = US$ 0,01 por chamada) e regrava o arquivo de forma atômica. As sondas usam `max_tokens: 16` (`opencode`: 256, para o modelo terminar o raciocínio e responder, senão o `finish_reason` do real varia entre `length` e `stop`), cerca de US$ 0,0001 cada.
 
 ## Sondas fixas
 
@@ -79,7 +80,7 @@ As flags conferem com `wwz-drift check -h`.
 | `--probes LISTA` | `models,chat,chat_stream,error_auth,error_model,responses,responses_stream` | Subconjunto das sondas |
 | `--ignore ARQ` | — | YAML de divergências aceitas |
 | `--budget-file ARQ` | `tmp/real-spend.json` | Gasto acumulado por provedor |
-| `--budget-usd N` | `20` | Teto por provedor (US$) |
+| `--budget-usd N` | `20` | Teto por provedor (US$); `0` = não gastar (pula o real); `NaN`, `Inf` e negativo são recusados |
 | `--timeout D` | `60s` | Teto por sonda |
 | `--save-raw DIR` | — | Grava as respostas brutas, sem headers de autenticação; `DIR` precisa estar sob `tmp/` |
 | `--output text\|json` | `text` | Formato do relatório |

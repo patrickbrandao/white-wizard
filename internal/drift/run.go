@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -55,9 +56,13 @@ type Options struct {
 	// Ignores are added to DefaultIgnores.
 	Ignores []Ignore
 	// BudgetFile (default DefaultBudgetFile) and BudgetUSD (default
-	// DefaultBudgetUSD) cap the real spend per provider.
+	// DefaultBudgetUSD; NaN, ±Inf and negative are refused) cap the real
+	// spend per provider.
 	BudgetFile string
 	BudgetUSD  float64
+	// NoSpend is a budget of zero (the --budget-usd 0 of the CLI): every
+	// provider that would reach the real side is skipped/budget_exhausted.
+	NoSpend bool
 	// Timeout limits each probe (default DefaultTimeout).
 	Timeout time.Duration
 	// SaveRaw, when set, receives the raw answers (no auth headers,
@@ -65,7 +70,9 @@ type Options struct {
 	SaveRaw string
 	// ToolVersion is reported as tool_version and sent in the User-Agent.
 	ToolVersion string
-	// Client sends the requests (default a new http.Client).
+	// Client sends the requests (default a new http.Client). Redirects are
+	// never followed (a copy of Client is used): a 3xx is the answer
+	// compared, and the real keys never reach another host.
 	Client *http.Client
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -89,7 +96,9 @@ func (o *Options) defaults() {
 	if o.BudgetFile == "" {
 		o.BudgetFile = DefaultBudgetFile
 	}
-	if o.BudgetUSD == 0 {
+	if o.NoSpend {
+		o.BudgetUSD = 0
+	} else if o.BudgetUSD == 0 {
 		o.BudgetUSD = DefaultBudgetUSD
 	}
 	if o.Timeout == 0 {
@@ -98,9 +107,12 @@ func (o *Options) defaults() {
 	if o.ToolVersion == "" {
 		o.ToolVersion = "dev"
 	}
-	if o.Client == nil {
-		o.Client = &http.Client{}
+	c := http.Client{}
+	if o.Client != nil {
+		c = *o.Client
 	}
+	c.CheckRedirect = noRedirect
+	o.Client = &c
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -108,6 +120,11 @@ func (o *Options) defaults() {
 		o.Session = NewSessionID()
 	}
 }
+
+// noRedirect keeps the 3xx as the answer: the real keys (x-api-key,
+// x-goog-api-key, api-key survive a cross-host redirect in net/http) never
+// go to another destination.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (r *runner) newSession() string {
 	if r.o.NewSession != nil {
@@ -176,6 +193,9 @@ func (o *Options) Validate() error {
 	}
 	if o.BudgetUSD < 0 {
 		return usage("--budget-usd negativo")
+	}
+	if math.IsNaN(o.BudgetUSD) || math.IsInf(o.BudgetUSD, 0) {
+		return usage("--budget-usd %v inválido (use um número finito ≥ 0)", o.BudgetUSD)
 	}
 	if o.Timeout < 0 {
 		return usage("--timeout negativo")
@@ -297,6 +317,9 @@ func (r *runner) target(name string) (p Provider, key string, gate *ProviderRepo
 	if r.o.BaseURLs[name] == "" && !r.o.Real {
 		return p, "", skip(ReasonRealNotConfirmed), nil
 	}
+	if r.o.NoSpend {
+		return p, "", skip(ReasonBudgetExhausted), nil
+	}
 	budget, err := ReadBudget(r.o.BudgetFile)
 	if err != nil {
 		return p, "", &ProviderReport{Provider: name, Status: StatusError, Reason: err.Error(), Probes: []ProbeReport{}}, err
@@ -413,7 +436,7 @@ func (r *runner) probe(ctx context.Context, p Provider, probe, key, model string
 		r.realID = bodyID(ra.body)
 	}
 	if paid(probe) && ra.status/100 == 2 {
-		in, out, ok := usageOf(ra.body, probe == ProbeChatStream)
+		in, out, ok := usageOf(ra.body, probe == ProbeChatStream || probe == ProbeResponsesStream)
 		cost = CostUSD(model, in, out, ok)
 	}
 	wa, err := r.do(ctx, r.wwz+p.WWZPrefix, p, p.probeRequest(probe, model), wwzKey)
@@ -431,7 +454,7 @@ func (r *runner) probe(ctx context.Context, p Provider, probe, key, model string
 		}
 	}
 	rs, err := sign(ra.status, ra.header, ra.body)
-	if err != nil {
+	if err != nil && ra.status/100 != 3 { // a redirect (not followed) compares by status, whatever its body
 		return fail("real", err), cost
 	}
 	ws, err := sign(wa.status, wa.header, wa.body)

@@ -119,6 +119,8 @@ func (c *common) finish(fs *flag.FlagSet) error {
 	if len(c.bases) > 0 {
 		c.opts.BaseURLs = c.bases
 	}
+	// --budget-usd 0 means spend nothing (in drift.Options zero is the default).
+	c.opts.NoSpend = c.opts.BudgetUSD == 0
 	return nil
 }
 

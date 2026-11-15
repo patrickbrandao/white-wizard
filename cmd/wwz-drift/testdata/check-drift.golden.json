@@ -15,7 +15,7 @@
       "reason": "",
       "base": "http://fake-openai",
       "model": "gpt-4o-mini",
-      "spend_usd": 0.000022649999999999998,
+      "spend_usd": 0.0000114,
       "probes": [
         {
           "probe": "models",

@@ -280,6 +280,20 @@ func TestCheckNoKeys(t *testing.T) {
 	}
 }
 
+// TestCheckZeroBudget (report 505): --budget-usd 0 spends nothing: the
+// provider is skipped/budget_exhausted and the fake real gets no request.
+func TestCheckZeroBudget(t *testing.T) {
+	f, u := fakeProvider(t, startWWZ(t), drift.ProviderOpenAI, nil)
+	code, out, errs := runCmd(t, "check", "--providers", "openai", "--keys-file", keysFile(t, "OPENAI_API_KEY"),
+		"--base-url", "openai="+u, "--budget-usd", "0", "--output", "json", "--budget-file", filepath.Join(t.TempDir(), "s.json"))
+	f.mu.Lock()
+	reqs := len(f.keys)
+	f.mu.Unlock()
+	if code != exitOK || reqs != 0 || !strings.Contains(out, `"reason": "budget_exhausted"`) {
+		t.Fatalf("code = %d, %d requests\n%s\n%s", code, reqs, out, errs)
+	}
+}
+
 // TestCheckRealNeedsOptIn: a key without --base-url and without --real never
 // reaches the real API; the report shows the base that would be probed.
 func TestCheckRealNeedsOptIn(t *testing.T) {
@@ -373,6 +387,8 @@ func TestCheckUsage(t *testing.T) {
 		{"bad base url", []string{"--keys-file", keys, "--base-url", "openai=ftp://x"}, exitUsage, "--base-url"},
 		{"save-raw outside tmp", []string{"--keys-file", keys, "--save-raw", dir}, exitUsage, "tmp/"},
 		{"negative budget", []string{"--keys-file", keys, "--budget-usd", "-1"}, exitUsage, "--budget-usd"},
+		{"NaN budget", []string{"--keys-file", keys, "--budget-usd", "NaN"}, exitUsage, "--budget-usd"},
+		{"infinite budget", []string{"--keys-file", keys, "--budget-usd", "+Inf"}, exitUsage, "--budget-usd"},
 		{"invalid ignore", []string{"--keys-file", keys, "--ignore", badIgnore}, exitUsage, "reason"},
 		{"missing ignore", []string{"--keys-file", keys, "--ignore", filepath.Join(dir, "none.yaml")}, exitError, "none.yaml"},
 		{"missing explicit keys file", []string{"--keys-file", filepath.Join(dir, "none.env")}, exitError, "arquivo de chaves"},

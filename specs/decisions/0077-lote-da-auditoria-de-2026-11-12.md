@@ -50,6 +50,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 17. **Composes locais só no loopback (relatório 511 da auditoria de 2026-11-15; decisão do humano em 2026-11-15).** Todo compose local da ADR 0007 (raiz, `cache/valkey/`, `deploy/panel/`, `deploy/prometheus/`, `deploy/grafana/`) publica as portas em `${BIND:-127.0.0.1}`; `BIND` é a única variável para abrir à rede, e o Grafana mantém `GRAFANA_BIND` por compatibilidade, com precedência sobre `BIND`. Os composes de `examples/` continuam fixos em `127.0.0.1`; `deploy/prod/` e `deploy/heavy/` não publicam portas por compose. `autor/` e `.codex/` saem do contexto de build (`.dockerignore`).
 18. **`cache_hit_rate` do painel é razão de tokens (relatório 506 da auditoria de 2026-11-15).** O `cache_hit_rate` do painel é `cached_tokens / prompt_tokens` do grupo, com teto 1 e `null` sem `cached_tokens` ou com `prompt_tokens` 0, como no `cmd/wwz-panel/openapi.yaml` e no código. A definição antiga da spec 016 (fração ponderada dos eventos com `cached_tokens > 0`) foi descartada.
 19. **TTL do balde de tokens cobre a dívida de `otpm` (relatório 491 da auditoria de 2026-11-15).** Depois de um `finish` com `otpm`, o TTL de `P:tb:E` é o maior entre 120 s e o tempo até o balde de `otpm` encher mais 1 s, limitado a 30 dias, e o `finish` nunca o encurta. Assim o Valkey cobra a dívida pelo mesmo prazo que o store em memória (item 9).
+20. **`wwz-drift` não segue redirecionamentos e `--budget-usd 0` não gasta (relatório 505 da auditoria de 2026-11-15).** O `wwz-drift` (`check` e `record`) não segue redirecionamentos, nem com `Client` injetado na API, e compara um 3xx pelo status. `--budget-usd 0` significa não gastar nada; na API, `BudgetUSD` zero continua sendo o padrão de 20 e "não gastar" é `Options.NoSpend`. `NaN`, `Inf` e negativo são uso inválido. O custo da sonda `responses_stream` vem do `usage` do stream.
 
 ## Consequências
 - Item 1: um schema estrito com erro abaixo do 32º nível é aceito pelo wwz; se o real recusa schemas tão fundos, é uma divergência conhecida, registrada na spec 006 ("Não conferidos no real", OpenAI). Specs 004, 006 e 014 atualizadas.
@@ -71,6 +72,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 17: quem acessava o compose de outra máquina precisa exportar `BIND=0.0.0.0` ou o IP do host; o Valkey local, sem senha, só fica exposto por escolha explícita. Spec 018, `README.md`, `docs/uso.md` e `docs/grafana.md` atualizados.
 - Item 18: a spec 016 passa a seguir o contrato; a fração de eventos (`store.UsageRow.CacheHitRate`) fica calculada e sem uso.
 - Item 19: Valkey e memória negam até o saldo voltar a 1; uma dívida que levaria mais de 30 dias para pagar é esquecida nos dois (o store em memória descarta a entidade ociosa em 30 dias, item 14). `cache/valkey/README.md` (2.1) atualizado.
+- Item 20: um provedor que passe a redirecionar aparece como drift em vez de ser seguido, sem levar a chave real a outro destino; um `--budget-usd 0` acidental pula todos os provedores em vez de gastar até US$ 20. Spec 017 e `docs/wwz-drift.md` atualizados.
 
 ## Gatilhos de revisão
 - Item 1: gravar no real (`testdata/real/openai/validation/`) o limite de aninhamento de um schema `strict: true` e o status, o `code` e o texto do erro; com a fixture, rever o teto e o que o wwz responde além dele.
@@ -92,3 +94,4 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 17: o Valkey local ganhar senha, um exemplo precisar ser acessado de outra máquina, ou o `GRAFANA_BIND` deixar de ser usado e poder ser removido.
 - Item 18: pedido de exibir também a fração de pedidos com acerto de cache, ou mudança no contrato do painel.
 - Item 19: mudança na poda por inatividade do store em memória, ou conferência no real do comportamento da Anthropic com dívida de OTPM (spec 006).
+- Item 20: um provedor real redirecionar de forma legítima, por exemplo numa mudança de domínio da API.

@@ -1629,8 +1629,12 @@ func (e *Engine) addDiagHeaders(r *request, er *core.Error) {
 }
 
 func (e *Engine) failAndFinish(ctx context.Context, r *request, w core.ResponseWriter, er *core.Error) {
-	if er.Kind == core.ErrGatewayTimeout && r.errs.TimeoutDelay > 0 {
-		sleepCtx(ctx, r.errs.TimeoutDelay)
+	if er.Kind == core.ErrGatewayTimeout {
+		d := r.errs.TimeoutDelay
+		if d <= 0 {
+			d = defaultTimeoutDelay
+		}
+		sleepCtx(ctx, d)
 	}
 	if er.Transport == core.TransportSlowHeaders {
 		d := er.TransportDelay
@@ -1642,6 +1646,11 @@ func (e *Engine) failAndFinish(ctx context.Context, r *request, w core.ResponseW
 	e.failNoFinish(r, w, er)
 	e.finish(ctx, r)
 }
+
+// defaultTimeoutDelay is the wait before a gateway_timeout when the error
+// profile sets no timeout_delay (specs 003 and 009); a variable so tests can
+// shorten it.
+var defaultTimeoutDelay = 30 * time.Second
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {

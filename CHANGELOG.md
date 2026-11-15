@@ -49,6 +49,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- **`gateway_timeout` espera o padrão de 30 s** (auditoria de 2026-11-15, relatório 499; specs 003 e 009). Sem `timeout_delay` no perfil, o 504 sai depois de 30 s (ou quando o cliente desiste), como dizem as specs; quem dependia do 504 imediato precisa de `timeout_delay` explícito.
 - **Relatório de resiliência guarda testes novos com a tabela cheia** (auditoria de 2026-11-15, relatório 490; ADR 0077 item 23, spec 017). Até 10 000 testes por instância; um `X-Test-Id` novo expulsa o observado há mais tempo, um id acima de 200 bytes vira prefixo + `~` + hash, `resilience.track: false` não grava nada e a listagem copia os relatórios sob o lock.
 - **`wwz-load agents --tools-url` com prazo e segundo sinal que encerra** (auditoria de 2026-11-15, relatório 508; ADR 0077 item 22, spec 015, `docs/wwz-load.md`). Cada chamada ao `wwz-tools` tem teto de `--timeout` + 5 s (sem resposta = `tools_unavailable`), e um segundo `SIGINT`/`SIGTERM` encerra o processo na hora, sem relatório.
 - **`wwz-load agents --tool-prob` envia fração** (auditoria de 2026-11-15, relatório 500; ADR 0077 item 21, specs 015 e 017, `docs/uso.md`, `docs/wwz-load.md`). A flag é porcentagem (0–100) e vai no `x-wwz-tool-prob` como `P/100`, porque o wwz lê valor em (0, 1] como fração; `--tool-prob 1` passa a dar 1 %, não 100 %.

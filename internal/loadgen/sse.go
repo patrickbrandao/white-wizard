@@ -219,7 +219,10 @@ type decoder struct {
 	text    strings.Builder
 	reason  strings.Builder
 	sig     strings.Builder
-	args    []strings.Builder // tool call arguments by position
+	// args holds the tool call arguments by position. Plain buffers, not
+	// strings.Builder: append may move them when another call is added, and a
+	// moved Builder panics on the next write (interleaved calls).
+	args [][]byte
 	// Anthropic: block index → tool call position (-1 for non-tool blocks).
 	blockTool []int
 	hasUsage  bool
@@ -245,13 +248,32 @@ func (d *decoder) reset(proto Protocol, res *Result, capture bool) {
 	d.hasUsage, d.done, d.content = false, false, false
 }
 
-// toolAt returns the position of tool call i, growing the slices.
-func (d *decoder) toolAt(i int) int {
+// Ceilings of the indexes taken from the response (spec 015): the target is
+// not trusted, and an index out of range is a parse error instead of a panic
+// or an allocation proportional to the index.
+const (
+	maxToolCalls = 1024
+	maxBlocks    = 65536
+)
+
+// toolAt returns the position of tool call i, growing the slices; false
+// when i is outside [0, maxToolCalls).
+func (d *decoder) toolAt(i int) (int, bool) {
+	if i < 0 || i >= maxToolCalls {
+		return 0, false
+	}
 	for len(d.res.ToolCalls) <= i {
 		d.res.ToolCalls = append(d.res.ToolCalls, ToolCall{})
-		d.args = append(d.args, strings.Builder{})
+		// Reuse the buffer left by a previous response (finish copies it).
+		n := len(d.args)
+		if n < cap(d.args) {
+			d.args = d.args[:n+1]
+			d.args[n] = d.args[n][:0]
+		} else {
+			d.args = append(d.args, nil)
+		}
 	}
-	return i
+	return i, true
 }
 
 // event handles one SSE event and sets d.content.
@@ -274,11 +296,10 @@ func (d *decoder) event(name, data []byte) error {
 	if c.Error != nil {
 		return &streamErr{typ: c.Error.kind()}
 	}
-	d.openAIChoices(c, false)
-	return nil
+	return d.openAIChoices(c, false)
 }
 
-func (d *decoder) openAIChoices(c *oaChunk, whole bool) {
+func (d *decoder) openAIChoices(c *oaChunk, whole bool) error {
 	if c.Usage != nil {
 		d.hasUsage = true
 		d.res.InputTokens = c.Usage.PromptTokens
@@ -308,16 +329,20 @@ func (d *decoder) openAIChoices(c *oaChunk, whole bool) {
 			if tc.Index != nil {
 				i = *tc.Index
 			}
-			i = d.toolAt(i)
+			i, ok := d.toolAt(i)
+			if !ok {
+				return errParse
+			}
 			if tc.ID != "" {
 				d.res.ToolCalls[i].ID = tc.ID
 			}
 			if tc.Function.Name != "" {
 				d.res.ToolCalls[i].Name = tc.Function.Name
 			}
-			_, _ = d.args[i].WriteString(tc.Function.Arguments)
+			d.args[i] = append(d.args[i], tc.Function.Arguments...)
 		}
 	}
+	return nil
 }
 
 func (d *decoder) anthropicEvent(name, data []byte) error {
@@ -345,7 +370,9 @@ func (d *decoder) anthropicEvent(name, data []byte) error {
 		}
 	case "content_block_start":
 		if ev.ContentBlock != nil {
-			d.blockStart(ev.Index, ev.ContentBlock)
+			if err := d.blockStart(ev.Index, ev.ContentBlock); err != nil {
+				return err
+			}
 		}
 	case "content_block_delta":
 		d.blockDelta(ev.Index, ev.Delta.Type, ev.Delta.Text, ev.Delta.Thinking, ev.Delta.PartialJSON, ev.Delta.Signature)
@@ -366,18 +393,24 @@ func (d *decoder) anthropicEvent(name, data []byte) error {
 	return nil
 }
 
-func (d *decoder) blockStart(idx int, b *anContent) {
+func (d *decoder) blockStart(idx int, b *anContent) error {
+	if idx < 0 || idx >= maxBlocks {
+		return errParse
+	}
 	for len(d.blockTool) <= idx {
 		d.blockTool = append(d.blockTool, -1)
 	}
 	switch b.Type {
 	case "tool_use":
 		d.content = true
-		i := d.toolAt(len(d.res.ToolCalls))
+		i, ok := d.toolAt(len(d.res.ToolCalls))
+		if !ok {
+			return errParse
+		}
 		d.blockTool[idx] = i
 		d.res.ToolCalls[i].ID, d.res.ToolCalls[i].Name = b.ID, b.Name
 		if in := bytes.TrimSpace(b.Input); len(in) > 0 && !bytes.Equal(in, []byte("{}")) {
-			_, _ = d.args[i].Write(in)
+			d.args[i] = append(d.args[i], in...)
 		}
 	case "text":
 		d.blockDelta(idx, "text_delta", b.Text, "", "", "")
@@ -386,6 +419,7 @@ func (d *decoder) blockStart(idx int, b *anContent) {
 	case "redacted_thinking":
 		d.res.ReasoningRedacted = true
 	}
+	return nil
 }
 
 func (d *decoder) blockDelta(idx int, typ, text, thinking, partial, sig string) {
@@ -402,8 +436,10 @@ func (d *decoder) blockDelta(idx int, typ, text, thinking, partial, sig string) 
 		}
 	case "input_json_delta":
 		d.content = true
-		if idx < len(d.blockTool) && d.blockTool[idx] >= 0 {
-			_, _ = d.args[d.blockTool[idx]].WriteString(partial)
+		// A negative or unknown index (no content_block_start) is ignored.
+		if idx >= 0 && idx < len(d.blockTool) && d.blockTool[idx] >= 0 {
+			t := d.blockTool[idx]
+			d.args[t] = append(d.args[t], partial...)
 		}
 	}
 	if d.capture {
@@ -424,14 +460,18 @@ func (d *decoder) whole(body []byte) error {
 		}
 		d.res.FinishReason = r.StopReason
 		for i := range r.Content {
-			d.blockStart(i, &r.Content[i])
+			if err := d.blockStart(i, &r.Content[i]); err != nil {
+				return err
+			}
 		}
 	} else {
 		var c oaChunk
 		if json.Unmarshal(body, &c) != nil || c.Choices == nil {
 			return errParse
 		}
-		d.openAIChoices(&c, true)
+		if err := d.openAIChoices(&c, true); err != nil {
+			return err
+		}
 	}
 	d.done = true
 	return nil
@@ -440,7 +480,7 @@ func (d *decoder) whole(body []byte) error {
 // finish copies the accumulated tool arguments and message into the result.
 func (d *decoder) finish() {
 	for i := range d.res.ToolCalls {
-		d.res.ToolCalls[i].Arguments = d.args[i].String()
+		d.res.ToolCalls[i].Arguments = string(d.args[i])
 	}
 	if !d.hasUsage {
 		d.res.InputTokens, d.res.ReasoningTokens = 0, 0

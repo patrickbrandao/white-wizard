@@ -191,7 +191,7 @@ Sucesso = status 2xx com corpo completo (stream terminado por `data: [DONE]` em 
 | `reset` | Conexão fechada com erro (RST, EOF inesperado) depois do envio |
 | `connect` | Falha de DNS, conexão recusada ou handshake TLS |
 | `timeout` | `--timeout` estourado (inclusive `stream_hang`) |
-| `parse` | Status 2xx com SSE ou JSON inválido |
+| `parse` | Status 2xx com SSE ou JSON inválido; também índice vindo da resposta fora da faixa: `tool_calls[].index` (OpenAI, stream e corpo inteiro) fora de [0, 1024), `index` de `content_block_start` ou bloco do corpo inteiro (Anthropic) fora de [0, 65 536), ou mais de 1024 tool calls na resposta. Um `content_block_delta` com índice negativo ou sem `content_block_start` é ignorado |
 
 `dropped` (descarte por `--max-inflight`) não é erro de requisição: é contado à parte e indica cliente saturado.
 

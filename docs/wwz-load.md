@@ -356,7 +356,7 @@ wwz-load claude-code ask oi --target https://claude.ai
 | req/s, tokens/s | Requisições concluídas ÷ duração do passo; tokens de saída das requisições com sucesso ÷ duração |
 | `schedule_lag_ms` | Atraso entre a partida agendada e o envio real (malha aberta); valores altos indicam cliente saturado |
 
-Só os sucessos (2xx com corpo completo: `[DONE]` na OpenAI, `message_stop` na Anthropic, JSON válido sem stream) entram nas latências. Os erros são classificados: `http_<status>/<error.type>` (ex.: `http_429/rate_limit_error`, `http_529/overloaded_error`), `http_<status>`, `stream_error/<type>`, `stream_truncated`, `reset`, `connect`, `timeout` e `parse`.
+Só os sucessos (2xx com corpo completo: `[DONE]` na OpenAI, `message_stop` na Anthropic, JSON válido sem stream) entram nas latências. Os erros são classificados: `http_<status>/<error.type>` (ex.: `http_429/rate_limit_error`, `http_529/overloaded_error`), `http_<status>`, `stream_error/<type>`, `stream_truncated`, `reset`, `connect`, `timeout` e `parse` (2xx com SSE ou JSON inválido, inclusive índice de tool call fora de [0, 1024) ou de bloco Anthropic fora de [0, 65 536)).
 
 ### Histogramas e percentis
 

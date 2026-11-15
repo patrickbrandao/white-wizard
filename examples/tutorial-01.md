@@ -827,7 +827,7 @@ O que cada carga faz:
 - **\*-lento**: conexões fixas com `wwz-slow`. Cada requisição vive mais de 10 s;
 - **\*-flaky**: modelo com 5% de erros espontâneos;
 - **openai-queda**: modelo `wwz-outage`, queda de 15 s a cada minuto;
-- **\*-caos**: 30% das requisições com erro antes da resposta (429, 503, 500, 502, 504) e 10% com stream cortado ou com evento de erro no meio. Exige o repasse dos headers `x-wwz-*`;
+- **\*-caos**: 30% das requisições com erro antes da resposta (429, 503, 500, 502, 504) e 10% com stream cortado ou com evento de erro no meio. Exige o repasse dos headers `x-wwz-*`. O 504 (`gateway_timeout`) só sai depois do `timeout_delay` do perfil de erros, que por padrão é 30 s, como um gateway de verdade: cabe no `--timeout 120s` dos clientes, mas segura essas requisições em voo por 30 s. Os headers `x-wwz-chaos-*` não mudam esse atraso; para um 504 rápido, ponha `timeout_delay` (por exemplo `1s`) no perfil de erros do modelo (specs 003 e 009);
 - **openai-prompt-grande**: prompts de 17 KB, resposta de até 2048 tokens;
 - **\*-agentes**: sessões de 5 turnos, perfis `coder`, `pesquisa` e `chat` em rodízio, com 60% de chance de tool call;
 - **\*-responses**, **\*-contagem**, **gemini-\***: as rotas que o `wwz-load` não fala, pelo k6;

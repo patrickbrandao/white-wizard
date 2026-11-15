@@ -24,7 +24,7 @@ Olha só o que mudou desde `git merge-base HEAD main` (commits da branch, altera
 | `drivertest` | Contrato dos drivers, quando `internal/driver/` ou `internal/core/` mudou |
 | `valkey` | Quando algum pacote a testar usa o store: confere o Valkey local em `127.0.0.1:$VALKEY_PORT` (padrão 16379) e, fora do ar, sobe só o compose de `cache/valkey/`. Exporta `WWZ_TEST_VALKEY=local`, `WWZ_TEST_VALKEY_ADDR` e `WWZ_TEST_VALKEY_DB` (padrão 15; os testes fazem `FLUSHDB`) |
 | `grafana` | `scripts/check-grafana.sh`, quando mudou `deploy/grafana/`, `internal/metrics/` ou código que cita uma métrica `wwz_*` |
-| `selftest` | Os testes do próprio script, quando `scripts/verify.sh` mudou: escopo, passos "pulado" sem insumo, lista dos 16 `examples/`, gate de cobertura, limpeza do disco (com Docker, uma falha forçada em `images` conferida por `docker ps -a`/`docker images`), funções do `release-dryrun.sh`, `heavy_eval_load` e um `verify quick` sem mudanças num checkout limpo do `HEAD` (todo passo ✓ ou pulado, em segundos) |
+| `selftest` | Os testes do próprio script, quando `scripts/verify.sh` mudou: escopo, passos "pulado" sem insumo, lista dos 18 `examples/`, gate de cobertura, limpeza do disco (com Docker, uma falha forçada em `images` conferida por `docker ps -a`/`docker images`), funções do `release-dryrun.sh`, `heavy_eval_load` e um `verify quick` sem mudanças num checkout limpo do `HEAD` (todo passo ✓ ou pulado, em segundos) |
 
 Sem mudanças, termina em segundos com tudo `pulado` ou ✓. Alvos explícitos substituem o escopo de `vet`/`test`:
 
@@ -65,7 +65,7 @@ Passos em ordem fixa, parando no primeiro ✗ (os seguintes saem `pulado (não r
 
 O `verify-full` deixa o disco como encontrou: nenhuma imagem `:verify`, nenhum container `wwz-verify-*` e nenhum `tmp/release/*.tar`, com sucesso ou falha.
 
-O passo `examples` roda a lista inteira só se `examples/` tem exatamente os 16 diretórios da [ADR 0016](../specs/decisions/0016-diretorio-examples.md) (sem contar os que começam com `_`); com `examples/` ausente ou sem nenhum exemplo continua `pulado`.
+O passo `examples` roda a lista inteira só se `examples/` tem exatamente os 18 diretórios da [ADR 0016](../specs/decisions/0016-diretorio-examples.md) (sem contar os que começam com `_`); com `examples/` ausente ou sem nenhum exemplo continua `pulado`.
 
 **Cobertura do código só-Linux (decisão da task 391, [ADR 0013](../specs/decisions/0013-cobertura-total.md)).** O gate de cobertura roda no macOS, então `listen_linux.go`, `listen_linux_mipsfamily.go` e `watch_unix.go` de `internal/server` não entram nele pelo ramo Linux. Medi-los pede um container Go por execução (imagem `golang` de centenas de MiB, `go test -cover` com cache frio, num Mac de disco curto), custo que não compensa o ganho: o código é pequeno, o servidor de verificação é Linux e o `make smoke` o exercita nas imagens. Exceção registrada em vez de passo: o passo `vet` roda também `GOOS=linux go vet ./internal/server/...`, que garante que os arquivos só-Linux compilam e passam no vet. Gatilho de revisão: um defeito só-Linux que o macOS não pegue.
 
@@ -80,8 +80,8 @@ Benchmarks de vazão e de streams abertos ([spec 014](../specs/014-desempenho-e-
 | 3 | `store-test` | `go test -c` de `./internal/limits` para linux/amd64, copiado para `$WWZ_HEAVY_DIR/bin/` |
 | 4 | `sync` | `deploy/heavy/` → `$WWZ_HEAVY_DIR` (nunca o `.env` do servidor) |
 | 5a | `cluster` | Valkey Cluster com 3 mestres e `limits.test -test.run Valkey` com `WWZ_TEST_VALKEY=cluster` |
-| 5b | `throughput` | 1 `wwz` (8 CPUs, latência zero) e `wwz-load --concurrency 512 --stream=false --warmup 10s --duration 60s`; passa com `total.ok_rps ≥ HEAVY_MIN_RPS`, erros < `HEAVY_MAX_ERROR_PCT` e overhead p99 (TTFT, com latência configurada zero) < `HEAVY_MAX_OVERHEAD_MS` |
-| 5c | `streams` | 1 `wwz` (12 CPUs, ITL fixo de 20 ms) e `wwz-load` (14 CPUs) com `--concurrency $HEAVY_STREAMS --stream=true --warmup 15s --duration 120s`; o `wwz-admin` fica parado durante a rodada ([ADR 0067](../specs/decisions/0067-meta-de-streams-pelo-custo-medido.md)); passa com erros < `HEAVY_MAX_ERROR_PCT`, `total.itl_ms.p99 ≤ HEAVY_MAX_ITL_P99_MS`, overhead do ITL (p99 menos `HEAVY_CONFIGURED_ITL_MS`) < `HEAVY_MAX_OVERHEAD_MS` e CPU média do wwz ≤ `HEAVY_MAX_WWZ_CPU_PCT` % da dada; grava também o TTFT p99 (`ttft_overhead_p99_ms`, informativo: na saturação o wwz atrasa o TTFT, spec 014) e a memória do wwz por 10 000 streams (`mem_per_10k_streams_mb`, MiB da última amostra do `docker stats`) |
+| 5b | `throughput` | 1 `wwz` (8 CPUs, latência zero, store `memory`) e `wwz-load --concurrency 512 --stream=false --warmup 10s --duration 60s` (malha fechada); passa com `total.ok_rps ≥ HEAVY_MIN_RPS` e erros < `HEAVY_MAX_ERROR_PCT`. Em seguida, a fase de overhead no mesmo wwz, em malha aberta ([ADR 0071](../specs/decisions/0071-overhead-em-malha-aberta-e-7000-streams.md)): `--rps $HEAVY_OVERHEAD_RPS --stream=false --warmup 5s --duration 30s` (`overhead.json`); passa com overhead p99 (`total.e2e_ms.p99` menos a latência configurada, zero) < `HEAVY_MAX_OVERHEAD_MS`, `ok_rps` ≥ 95 % da taxa pedida, erros < `HEAVY_MAX_ERROR_PCT` e `schedule_lag_ms.p99` < `HEAVY_MAX_SCHEDULE_LAG_MS`; com o lag acima do limite a fase repete uma vez (a primeira fica em `overhead-1.json`, `overhead_discarded` no `result.json`) e, se repetir, reprova. O e2e p99 da malha fechada é só informado |
+| 5c | `streams` | 1 `wwz` (12 CPUs, ITL fixo de 20 ms) e `wwz-load` (14 CPUs) com `--concurrency $HEAVY_STREAMS --stream=true --warmup 15s --duration 120s`; os containers de `HEAVY_PROD_PAUSE_STREAMS` (padrão `wwz-admin`) ficam parados durante a rodada ([ADR 0067](../specs/decisions/0067-meta-de-streams-pelo-custo-medido.md)); passa com erros < `HEAVY_MAX_ERROR_PCT`, `total.itl_ms.p99 ≤ HEAVY_MAX_ITL_P99_MS`, overhead do ITL (p99 menos `HEAVY_CONFIGURED_ITL_MS`) < `HEAVY_MAX_OVERHEAD_MS` CPU média do wwz ≤ `HEAVY_MAX_WWZ_CPU_PCT` % da dada e memória do wwz por 10 000 streams (`mem_per_10k_streams_mb`, MiB da última amostra do `docker stats`) ≤ `HEAVY_MAX_MEM_PER_10K_MB`; grava também o TTFT p99 (`ttft_overhead_p99_ms`, informativo: na saturação o wwz atrasa o TTFT, spec 014) |
 | 5d | `streams-max` | Informativa: a mesma configuração com `$HEAVY_STREAMS_MAX` streams; grava ITL, TTFT, tokens/s, `chunks_per_core_s` e CPU no `summary.json` e nunca reprova (só falha se não gerar `report.json`) |
 | 6 | `collect` | `tmp/heavy/<UTC AAAAMMDDTHHMMSSZ>/summary.json` com limiares, medidas, CPU e memória por container, `checks` e `pass` por rodada |
 | 7 | `drift` | No Mac: `wwz-drift check --real --output json --out tmp/heavy/<carimbo>/drift.json` ([wwz-drift.md](wwz-drift.md)); código 3 falha o passo |
@@ -95,19 +95,24 @@ Cada rodada roda sob `timeout 600` (código 124), num projeto compose `wwz-heavy
 | `WWZ_HEAVY_DIR` | `/opt/white-wizard/heavy` | Diretório no servidor |
 | `HEAVY_ROUNDS` | `cluster,throughput,streams,streams-max` | Rodadas (nome desconhecido falha o preflight) |
 | `HEAVY_MIN_RPS` | `10000` | Limiar de `ok_rps` da `throughput` |
-| `HEAVY_STREAMS` | `9000` | Streams simultâneos da `streams` |
+| `HEAVY_STREAMS` | `7000` | Streams simultâneos da `streams` ([ADR 0071](../specs/decisions/0071-overhead-em-malha-aberta-e-7000-streams.md)) |
+| `HEAVY_OVERHEAD_RPS` | `HEAVY_MIN_RPS` | Taxa da fase de overhead da `throughput` (malha aberta) |
+| `HEAVY_MAX_SCHEDULE_LAG_MS` | `1` | `schedule_lag` p99 máximo do cliente na fase de overhead |
 | `HEAVY_STREAMS_MAX` | `20000` | Streams simultâneos da `streams-max` (informativa) |
 | `HEAVY_MAX_WWZ_CPU_PCT` | `80` | CPU média máxima do wwz na `streams`, em % da dada |
 | `HEAVY_MAX_ITL_P99_MS` | `22` | ITL p99 máximo (20 ms + 2 ms de overhead) |
 | `HEAVY_MAX_OVERHEAD_MS` | `2` | Overhead p99 máximo (observado menos configurado; desigualdade estrita; spec 014) |
 | `HEAVY_CONFIGURED_ITL_MS` | `20` | ITL configurado na rodada `streams` (`deploy/heavy/rounds/streams.yaml`) |
-| `HEAVY_MAX_MEM_PER_10K_MB` | `2048` | Pico de memória máximo do wwz por 10 000 streams, em MiB (ADR 0070; medido ~1 610). Vazio desliga a checagem |
+| `HEAVY_MAX_MEM_PER_10K_MB` | `2048` | Pico de memória máximo do wwz por 10 000 streams, em MiB (ADR 0070; medido ~1 650). Vazio desliga a checagem |
 | `HEAVY_MAX_ERROR_PCT` | `0.1` | % de erros aceito |
 | `HEAVY_MAX_LOAD` | `48` | Load average máximo do servidor |
 | `HEAVY_DRIFT` | `1` | `0` pula o drift (repetir rodadas sem gastar chamadas reais) |
 | `HEAVY_KEEP_IMAGES` | `0` | `1` mantém no servidor as imagens e o `limits.test` desta execução |
+| `HEAVY_STREAMS_WWZ_CPUS`, `HEAVY_STREAMS_LOAD_CPUS` | `12`, `14` | CPUs do wwz e do `wwz-load` nas rodadas de streams |
+| `HEAVY_PROD_PAUSE` | `1` | `0` desliga a coordenação com a produção: nenhuma instância é parada, e o `run.sh` recusa as rodadas que não couberem no teto |
+| `HEAVY_PROD_PAUSE_STREAMS` | `wwz-admin` | Containers da produção parados só durante as rodadas de streams e religados logo depois |
 
-No servidor, o `run.sh` aceita ainda `HEAVY_ROUND_TIMEOUT` (600), `HEAVY_MAX_CPUS` (32), `HEAVY_MAX_MEMORY_GB` (64), `HEAVY_WWZ_CPUS` (8), `HEAVY_LOAD_CPUS` (8), `HEAVY_STREAMS_WWZ_CPUS` (12), `HEAVY_STREAMS_LOAD_CPUS` (14) e `HEAVY_STREAMS_LOAD_MEMORY` (`24g`).
+No servidor, o `run.sh` aceita ainda `HEAVY_ROUND_TIMEOUT` (600), `HEAVY_MAX_CPUS` (32), `HEAVY_MAX_MEMORY_GB` (64), `HEAVY_WWZ_CPUS` (8), `HEAVY_LOAD_CPUS` (8), `HEAVY_STREAMS_WWZ_CPUS` (12), `HEAVY_STREAMS_LOAD_CPUS` (14), `HEAVY_STREAMS_WWZ_MEMORY` (`16g`) e `HEAVY_STREAMS_LOAD_MEMORY` (`24g`).
 
 ```sh
 HEAVY_ROUNDS=throughput HEAVY_DRIFT=0 make verify-heavy        # só a vazão, sem drift
@@ -166,4 +171,4 @@ As fixtures são respostas gravadas contra os provedores reais. São insumo do p
 go test -count=1 -run '^TestRealFixtures' ./internal/server
 ```
 
-A gravação automática (`wwz-drift record`) é da fase 5. Até lá, as fixtures entram por tarefa, gravadas na máquina do mantenedor, dentro do orçamento de `tmp/real-spend.json` ([wwz-drift.md](wwz-drift.md#orçamento)).
+A gravação é feita com `wwz-drift record` ([wwz-drift.md](wwz-drift.md#gravação-de-fixtures-record)) ou por tarefa, sempre na máquina do mantenedor e dentro do orçamento de `tmp/real-spend.json` ([wwz-drift.md](wwz-drift.md#orçamento)).

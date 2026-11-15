@@ -100,7 +100,7 @@ O pipeline está implementado em `internal/engine`, servido por `internal/server
 | HTTP | fasthttp + `reuseport` (dados), net/http (controle) | 0003 |
 | YAML | `github.com/goccy/go-yaml` | 0001 |
 | Store | `valkey-io/valkey-go` ou memória | 0001 |
-| Painel | Go + HTMX vendorizado + SQLite `ncruces/go-sqlite3` v0.36 (wasm traduzido para Go pelo wasm2go; sem CGO e sem wazero); argon2id (`x/crypto`); OIDC `go-oidc/v3` + `x/oauth2`; rotas, sessão e CSRF na stdlib | 0001, 0023 |
+| Painel | Go + HTMX vendorizado + SQLite `modernc.org/sqlite` (Go puro, sem CGO); argon2id (`x/crypto`); OIDC `go-oidc/v3` + `x/oauth2`; rotas, sessão e CSRF na stdlib | 0001, 0023, [0044](decisions/0044-sqlite-modernc.md) |
 | Gerador de carga | `wwz-load` com fasthttp em streaming e histograma log-linear próprio, sem dependência nova | 0024 |
 | Imagens | `FROM scratch`/distroless, amd64 + arm64, `docker.io/tmsoftbrasil/white-wizard` | 0001, 0007, 0075 |
 | Licença | Apache-2.0 | 0001 |
@@ -115,8 +115,8 @@ O pipeline está implementado em `internal/engine`, servido por `internal/server
 | Cobertura | 100% de statements em `internal/` e `cmd/`, bloqueante no verify-full | 0013 (substitui o alvo de 70% da 0008) |
 | CI | GitHub Actions: quick em push/PR; release na main e em tags | 0008, 0010 |
 | Releases | SemVer por tag + `:latest`/`:sha-<7>` | 0010 |
-| Observabilidade | Prometheus, `slog` JSON, OpenTelemetry opcional | [013](013-observabilidade-admin.md) |
-| Segredos | `.env` fora do git; `WWZ_ADMIN_TOKEN`, senhas e tokens do Docker Hub sem default | 0007 |
+| Observabilidade | Prometheus e `slog` JSON; tracing OpenTelemetry não implementado nesta versão ([013](013-observabilidade-admin.md), "Tracing"; [ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5) | [013](013-observabilidade-admin.md) |
+| Segredos | `.env` versionado só com os padrões; segredos sem padrão (`WWZ_ADMIN_TOKEN` como `${WWZ_ADMIN_TOKEN:?}`, senhas e tokens do Docker Hub) vêm do ambiente ou de arquivos fora do git (`autor/prod.env`, secrets do CI) | 0007 |
 | Dados do autor | `autor/` fora do git (`/autor/` no `.gitignore`): `prod.env` com host, IPs, porta SSH e nomes HTTPS da produção, `haproxy.cfg` do servidor, notas e arquivos do loop; template `deploy/prod/autor.env.example`; nenhum arquivo versionado identifica o servidor do autor ([019, "Arquivos de implementação do autor"](019-exemplos-e-producao.md#arquivos-de-implementação-do-autor)) | [0076](decisions/0076-dados-do-autor-fora-do-git.md) |
 | Backup | só o SQLite do painel | 0009 |
 | Retenção | eventos do painel 7 dias; `ev:stream` `MAXLEN ~ 1000000`; `logging.sample` (amostragem de logs) não implementado nesta versão: a chave é aceita com aviso ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5) | [016](016-painel.md), [012](012-estado-valkey.md) |

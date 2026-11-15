@@ -59,27 +59,39 @@ Cada provedor simulado é um driver Go que implementa uma interface única; o n�
 | Contar, bloquear, banir, expirar (Valkey) |  | Sim |
 | Métricas e painel |  | Sim |
 
-**Interface** (esboço do pacote `internal/driver`)
+**Interface** (pacote `internal/driver`, `driver.go`; os comentários do código são a referência dos detalhes)
 
 ```go
 type Driver interface {
     Name() string                              // "openai", "anthropic", ...
-    Routes() []Route                           // método, caminho, handler lógico
-    Authenticate(r *http.Request) (Principal, *ErrorOut)
-    ParseRequest(r *http.Request, body []byte) (*core.Request, *ErrorOut)
+    Protocol() string                          // protocolo de models[].protocols (openai, anthropic, ...)
+    Routes() []Route                           // método, caminho relativo ao prefix, Kind
+    Sniff(h Headers) bool                      // numa rota compartilhada da raiz, a requisição é deste dialeto?
+    Authenticate(h Headers) Credential         // onde está a credencial e que headers obrigatórios faltam
+    ParseRequest(kind Kind, body []byte, h Headers) (*core.Request, *core.Error)
+    WriteResponse(w core.ResponseWriter, req *core.Request, resp *core.Response, rl *core.RateLimitState) error // não-streaming
+    StreamWriter(w core.ResponseWriter, req *core.Request, rl *core.RateLimitState) core.StreamWriter      // SSE
+    WriteError(w core.ResponseWriter, req *core.Request, e *core.Error, rl *core.RateLimitState)
+    ListModels(w core.ResponseWriter, req *core.Request, models []ModelInfo)
+    GetModel(w core.ResponseWriter, req *core.Request, m *ModelInfo, id string)
     LimitPolicy() LimitPolicy                  // entidades e unidades que este provedor limita
-    WriteResponse(w core.ResponseWriter, resp *core.Response) error    // não-streaming
-    StreamWriter(w core.ResponseWriter, req *core.Request) core.StreamWriter // SSE
-    WriteError(w core.ResponseWriter, e core.Error, rl *core.RateLimitState)
-    ListModels(models []config.Model) any
+    Extra(kind Kind, w core.ResponseWriter, h Headers, body []byte, ctx ExtraContext) // rotas auxiliares (chave, uso)
 }
 
-type Principal struct {
-    Key, Account, User, Org, Project string   // o que o driver conseguiu identificar
-    IP      string                             // sempre preenchido pelo núcleo (X-Forwarded-For confiável ou TCP)
-    Tier    string
+type Headers interface{ Get(name string) string } // headers da requisição por nome em minúsculas
+
+type Credential struct {
+    Key       string   // a chave apresentada; vazia quando ausente
+    Scheme    string   // bearer | x-api-key | none
+    Workspace string
+    Version   string   // anthropic-version etc.
+    Missing   []string // headers obrigatórios ausentes
+    Anonymous bool     // credencial sem conta (`public` do opencode, ADR 0072)
+    KeyLabel  string   // preenchido pelo engine quando um KeyResolver resolve o token
 }
 ```
+
+O driver só diz onde está a credencial; quem a confere em `keys[]` e resolve a chave, a conta, o projeto, o tier e o IP (X-Forwarded-For confiável ou TCP) é o engine, que guarda chave, conta e projeto na requisição (`driver.Account`, lida pelo driver com `driver.AccountOf`).
 
 **Validação e opções sem tocar o núcleo ([ADR 0068](decisions/0068-lote-de-specs-da-auditoria-do-done.md)).** Além da interface `Driver`, o pacote `internal/driver` define interfaces opcionais, que o núcleo descobre por asserção de tipo (`driver.As`, que atravessa wrappers) e nunca por nome de driver: (a) um validador de requisição, com que o driver recusa o corpo com o texto real (spec 004) antes do gerador; (b) um declarador de opções, com que o driver lista as opções de `drivers[].options` que aceita, o valor padrão e a regra de validação de cada uma (`reasoning_field`, `require_session`, `require_version`). O driver as publica no registro (`driver.Register`) junto da fábrica; `internal/config` e `internal/server` consultam o registro e não importam pacotes de driver nem têm mapa por nome. Driver sem a interface opcional não valida nem aceita opções (opção desconhecida torna a configuração inválida). Teste de fronteira: o núcleo não importa `internal/driver/<nome>`.
 
@@ -132,7 +144,7 @@ Sem `prefix`, cada driver atende seus caminhos canônicos na raiz; colisões (`/
 
 **Modelos do Gemini:** o caminho usa `models/<id>` (ou alias); `name` da listagem é `models/<id>` e `modelVersion` da resposta é o `id`.
 
-**Criar um driver novo.** Copiar `internal/driver/openai`, implementar os oito métodos, registrar, adicionar o dialeto de erro em `errors.go` e um teste de contrato (`drivertest.Run(t, New())`) que verifica streaming, tool calls, raciocínio, cada código de erro e os headers de limite. O teste de contrato é o mesmo para todos os drivers, então um driver novo nasce com a cobertura dos existentes.
+**Criar um driver novo.** Copiar `internal/driver/openai`, implementar os métodos da interface `Driver` (e as interfaces opcionais de que precisar, acima), registrar a fábrica com `driver.Register` em `init()`, escrever o dialeto de erro do provedor (no `WriteError` ou num `errors.go` do pacote, como em `gemini`, `azure` e `opencode`; os dialetos OpenAI e Anthropic compartilhados ficam em `internal/driver/oai/errors.go` e `internal/driver/anth/errors.go`) e um teste de contrato (`drivertest.Run(t, drivertest.MustNew(t, "<nome>"))`, ou `drivertest.Run(t, New())` quando o pacote exporta o construtor) que verifica streaming, tool calls, raciocínio, cada código de erro e os headers de limite. O teste de contrato é o mesmo para todos os drivers, então um driver novo nasce com a cobertura dos existentes.
 
 **Drivers previstos depois do MVP**: `bedrock` (Converse API), `vertex` (Gemini no Vertex AI), `ollama` (`/api/chat`), `litellm` (dialeto OpenAI com erros próprios).
 

@@ -22,7 +22,7 @@ Consulte ./specs/decisions/ (comece pelo HISTORY.md). Não reabra uma decisão a
 
 ## Comandos
 - Instalar: `go mod download`
-- Rodar: `go run ./cmd/wwz` (a partir da fase 1); dependências locais: `docker compose up -d`
+- Rodar: `go run ./cmd/wwz` (a partir da fase 1); dependências locais: `WWZ_ADMIN_TOKEN=x docker compose up -d`
 - Testar: `make verify-quick` (padrão); `make verify-full` e `make verify-heavy` só sob pedido. Enquanto o Makefile não existir (fase 1): `go build ./... && go vet ./... && go test ./...`
 - Lint e formatação: `gofumpt -l -w .` e `golangci-lint run`
 

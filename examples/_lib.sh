@@ -5,7 +5,7 @@
 #
 # Uso típico (veja examples/README.md):
 #   source "$(dirname "${BASH_SOURCE[0]}")/../_lib.sh"
-#   ex_init falhas-20pct 3          # nome, índice (porta = 18100 + índice)
+#   ex_init falhas-20pct 2          # nome, índice (porta = 18100 + índice)
 #   ex_up
 #   (ex_up --wait já espera o healthcheck; o data plane não tem /healthz)
 #   ex_count_codes 300 ex_post_chat "$EX_PORT" wwz-key-1   # histograma

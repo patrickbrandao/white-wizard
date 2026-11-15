@@ -96,7 +96,7 @@ O gerador de carga é uma ferramenta separada; para dezenas de milhares de req/s
 7. **Caos.** `stream_truncated`, `stream_hang` e `connection_reset` a 5 %; mede timeouts e vazamento de conexões no roteador.
 8. **Reprodução.** Todo teste roda com `seed` fixo e salva `/admin/stats` ao final, para comparar execuções entre versões do roteador.
 
-**Ambiente de referência.** `docker-compose` em `deploy/` com 3 instâncias do `wwz` com perfis diferentes (rápido, realista, instável) atrás de um `nginx` L4, Prometheus e Grafana com painel pronto; o roteador aponta para `http://lb:8000`.
+**Ambiente de referência.** O exemplo [`examples/cluster-3-instancias-valkey`](../examples/cluster-3-instancias-valkey/README.md): 3 instâncias do `wwz` com a mesma configuração e o mesmo Valkey, publicadas em três portas do host (`EX_PORT`, `EX_PORT2`, `EX_PORT3`), sem balanceador no compose; o roteador sob teste faz o rodízio entre as três (ou um balanceador L4 do próprio usuário fica na frente). Prometheus e Grafana com painel pronto vêm de `deploy/prometheus/` e `deploy/grafana/`. Perfis diferentes por instância (rápido, realista, instável) e um compose com balanceador ficam fora desta versão.
 
 ## Contrato do `wwz-load` (fase 3)
 

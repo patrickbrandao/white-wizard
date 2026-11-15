@@ -8,7 +8,7 @@ Configurações prontas para reproduzir situações de teste de roteadores, o de
 
 ## Fases
 - **Fase 4** entrega só a infraestrutura de que esta spec depende: o passo `examples` do `verify-full` (pulado enquanto `examples/` não existir; [ADR 0037](decisions/0037-verify-full-e-heavy-concretos.md)), o `deploy/heavy/` com as rodadas de benchmark e o `deploy/grafana/` (painel e provisionamento) que a produção reaproveita, e o `wwz-load agents`/`top` (spec 015).
-- **Fase 5** entrega os 16 exemplos, `deploy/prod/`, o deploy em `/opt/white-wizard` e o smoke externo.
+- **Fase 5** entrega os 18 exemplos, `deploy/prod/`, o deploy em `/opt/white-wizard` e o smoke externo.
 
 ## Requisitos
 - RF-01: cada `examples/<nome>/` tem `config.yaml` (aceito por `wwz validate`), `docker-compose.yml`, `README.md` e `smoke.sh` e passa no passo `examples` do `verify-full` (spec 018, passo 12; [ADR 0016](decisions/0016-diretorio-examples.md)).

@@ -19,7 +19,7 @@ Roda durante o desenvolvimento e ao concluir cada tarefa. Olha só o que mudou d
 - `go build ./...` e `go vet` dos pacotes afetados e dos que dependem deles.
 - `go test` dos pacotes afetados e dependentes (`go list -deps` invertido); aceita alvos explícitos depois de `--`, ex.: `make verify-quick -- ./internal/scenario -run TestFailFirst`.
 - Contrato dos drivers com corpos fixos (`drivertest`) quando `internal/driver/` ou `internal/core/` mudou.
-- Testes do store contra o Valkey local já no ar (`WWZ_TEST_VALKEY=local`, banco lógico dedicado limpo com `FLUSHDB` por execução); se o Valkey estiver fora do ar, tenta `docker compose up -d valkey` ou diz o comando.
+- Testes do store contra o Valkey local já no ar (`WWZ_TEST_VALKEY=local`, banco lógico dedicado limpo com `FLUSHDB` por execução); se o Valkey estiver fora do ar, sobe só o compose de `cache/valkey/` (`docker compose --project-directory . -f cache/valkey/docker-compose.yml up -d`, com o `.env` da raiz e sem pedir `WWZ_ADMIN_TOKEN`) ou diz o comando. O compose raiz exige o token mesmo para um serviço só: `WWZ_ADMIN_TOKEN=x docker compose up -d valkey`.
 - Não roda build de imagem, SDKs, smoke nem a suíte inteira.
 - Roda todos os passos e sai com código diferente de zero se algum falhar.
 

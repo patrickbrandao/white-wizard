@@ -72,9 +72,10 @@ Seis respostas 200 com o saldo caindo de 3,00 para 2,50, 2,00, 1,50, 1,00, 0,50 
 
 ## Notas
 
-- `protocols: [openai, openrouter]` no modelo: o driver `openrouter` ainda só
-  serve modelos com `openrouter` na lista (task 177, dialeto por modelo). Quando
-  ela chegar, basta `protocols: [openai]`.
-- O `GET /api/v1/key` do driver hoje devolve sempre `limit` e `limit_remaining`
-  iguais ao saldo inicial e `usage: 0`, mesmo depois das chamadas; por isso o
-  smoke lê o saldo da API admin e não desse endpoint.
+- `protocols: [openai]` no modelo basta: o driver `openrouter` serve os modelos
+  do dialeto OpenAI.
+- O saldo é da conta, então o `GET /api/v1/key` não o mostra: `limit` e
+  `limit_remaining` são o teto da própria chave (`keys[].limits.credits_usd`),
+  `null` neste exemplo, e `usage` é o gasto acumulado da chave. O saldo da conta
+  aparece no `GET /api/v1/credits` (`total_credits` menos `total_usage`) e na API
+  admin, que é o que o smoke lê.

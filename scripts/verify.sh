@@ -49,7 +49,7 @@
 # selftest
 #   Testes do próprio script: detecção dos pacotes que precisam do Valkey, escopo
 #   (pacotes afetados), gatilho do passo grafana, as funções do full (gate de
-#   cobertura, contagem do passo fixtures, "pulado" sem insumo, lista dos 16
+#   cobertura, contagem do passo fixtures, "pulado" sem insumo, lista dos 18
 #   examples, node_modules, disco, porta livre, venv e node_modules do checkout
 #   principal em worktrees), a limpeza do full (tmp/release/*.tar e, com Docker,
 #   falha forçada em images), as funções do release-dryrun.sh, o heavy_eval_load

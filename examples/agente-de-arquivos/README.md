@@ -27,11 +27,20 @@ e o histórico de uma conversa multi-turno.
 ```bash
 make image                                   # uma vez: white-wizard:dev
 cd examples/agente-de-arquivos
-EX_PORT=18111 docker compose up -d --wait    # porta 18111 no host
-# primeiro turno (precisa das 4 tools, veja smoke.sh):
-./smoke.sh                                   # percorre o fluxo inteiro
-docker compose down -v
+./smoke.sh                                   # sobe, percorre o fluxo inteiro e derruba
 ```
+
+O `./smoke.sh` sobe o próprio compose (projeto `wwz-ex-agente-de-arquivos`, porta
+18111) e o derruba no fim. Para explorar à mão, suba o compose sozinho e mande os
+turnos você mesmo (o primeiro precisa das 4 tools, veja `smoke.sh`):
+
+```bash
+EX_PORT=18111 docker compose up -d --wait    # porta 18111 no host
+docker compose down -v                       # antes de rodar o ./smoke.sh
+```
+
+Os dois usam a porta 18111: derrube o compose manual antes do `./smoke.sh`, ou ele
+falha ao publicar a porta.
 
 Chave: `wwz-key-demo`. Modelos: `gpt-4o-mini` (OpenAI) e `claude-sonnet-4` (Anthropic).
 Para ver o fluxo sem subir servidor: `wwz simulate --scenario file-agent-flow --turns 6`.

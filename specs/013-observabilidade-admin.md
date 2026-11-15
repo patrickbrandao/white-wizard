@@ -105,6 +105,6 @@ Tudo que o simulador decide (latência sorteada, erro injetado, passo de cenári
 
 **Cliente falsificado ([ADR 0074](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)).** A recusa do modo estrito (spec 020) gera o registro de log da requisição com `error: forged_request`, `client_verification_reason` (o `reason`) e `client_verification_detail` (o detalhe, até 200 bytes), e o evento `error` do `ev:stream` com `error: forged_request`, `status: 403` e `fields.reason` = o `reason` (sem `denied`, que é só de limite; contrato em [asyncapi.yaml](../eventbus/valkey/asyncapi.yaml)). Nada vai ao store além do evento.
 
-**Tracing.** OpenTelemetry opcional (`otel_endpoint`), um span por requisição com os mesmos atributos; propaga `traceparent` recebido do roteador.
+**Tracing.** Não implementado nesta versão: não há exportação OpenTelemetry nem chave `otel_endpoint` (o YAML estrito recusa a chave), e o `traceparent` recebido não é propagado; quando entrar, terá spec própria primeiro, na linha da [ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 5 (recurso ainda não implementado). Previsto: OpenTelemetry opcional (`otel_endpoint`), um span por requisição com os mesmos atributos do log, propagando o `traceparent` recebido do roteador.
 
 **Dashboard.** `GET /dashboard` com página HTML estática lendo `/admin/stats` a cada 2 s: req/s, erros por tipo, streams abertos, histograma de TTFT. Painel Grafana pronto em `deploy/grafana/`.

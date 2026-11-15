@@ -72,7 +72,7 @@ Das \~70 capacidades levantadas nas cinco pesquisas, 41 já estavam cobertas pel
 | I21 | Relógio lógico: modo em que a latência é contabilizada mas não dormida, para testar agendamento do roteador sem gastar tempo real | SGLang Simulator | 6, 11 | `latency.clock: real \| logical` |
 | I22 | Teto de chunks por stream e teto de séries de métricas (por métrica, lido só no boot); estatísticas finalizadas em drop de stream | Httpbun, chaliy/llmsim | 11 | `server.max_chunks_per_stream: 100000`; `metrics.max_series: 5000` |
 | I23 | Hot reload que mantém a configuração anterior quando o novo YAML tem erro; `--validate-on-load` faz cenário inválido abortar o boot e recusar a recarga inteira (ADR 0027) | llmposter, AIMock | 4, 10 | padrão em SIGHUP e `/admin/config`; `wwz serve --validate-on-load` / `WWZ_VALIDATE_ON_LOAD=1` |
-| I24 | Drift detection: job agendado (`.github/workflows/drift.yml`, inativo até o remoto existir; ADR 0035) que compara os dialetos dos drivers com as APIs reais (schema das respostas de `/v1/models` e de um chat mínimo) e acusa divergência | AIMock | 15 (fase 4; `record` e fixtures na fase 5), 17 | `cmd/wwz-drift` com chaves reais opcionais |
+| I24 | Drift detection: job agendado (`.github/workflows/drift.yml`, ativo no repositório público desde a [ADR 0075](decisions/0075-github-publico-e-imagens-tmsoftbrasil.md), com as chaves em secrets cadastrados pelo humano; ADR 0035) que compara os dialetos dos drivers com as APIs reais (schema das respostas de `/v1/models` e de um chat mínimo) e acusa divergência | AIMock | 15 (fase 4; `record` e fixtures na fase 5), 17 | `cmd/wwz-drift` com chaves reais opcionais |
 
 **Já coberto, confirmado pelas pesquisas** (sem mudança): tool calls aleatórias pelo JSON Schema (llm-d, chaliy/llmsim, DotMock), raciocínio em `reasoning_content` com `reasoning_tokens` (chaliy/llmsim, FakeAI, MockServer), distribuições de latência com desvio (llm-d, MockServer, WireMock), erros por taxa com `Retry-After` (todos), `x-ratelimit-*` consistentes com rpm/tpm (Roy), erros mid-stream como evento (dwmkerr, OpenRouter), record/replay (fase 4), benchmarks k6 empacotados (chaliy/llmsim → seção 14), `GET /…/stats` e Prometheus, uso como biblioteca de teste (`wwztest`), tipos oficiais dos SDKs Go (kagent → já na seção 11 como decisão de usar `openai-go` e `anthropic-sdk-go` para os tipos de requisição e resposta).
 
@@ -297,5 +297,5 @@ Implementado em `internal/drift/record.go` e `cmd/wwz-drift/record.go`. Roda as 
 
 ### Agendamento
 
-- `.github/workflows/drift.yml`: cron diário às 06:00 UTC e `workflow_dispatch`, chaves em secrets e relatório JSON como artefato. Fica inativo até o remoto existir (ADR 0018).
+- `.github/workflows/drift.yml`: cron diário às 06:00 UTC e `workflow_dispatch`, chaves em secrets e relatório JSON como artefato. Vale desde a publicação do repositório ([ADR 0075](decisions/0075-github-publico-e-imagens-tmsoftbrasil.md), que encerra a publicação só local da ADR 0018); as chaves são secrets cadastrados pelo humano (spec 018, "Passos do humano").
 - O passo `drift` do `verify-heavy` roda o `check` na máquina do humano (spec 018), nunca no servidor.

@@ -125,7 +125,7 @@ Fluxo de trabalho, papéis e Definition of Done em [specs/002](specs/002-organiz
 
 ## Publicação
 
-Até a `v0.1.0` a publicação é só local ([ADR 0018](specs/decisions/0018-publicacao-local.md)): não há push para GitHub nem Docker Hub, e as imagens são construídas localmente (`docker compose build` ou `docker build`). Remoto, secrets e a tag de release ficam com o mantenedor.
+O repositório é público no GitHub e as imagens são publicadas no Docker Hub em `docker.io/tmsoftbrasil/white-wizard`, `white-wizard-load` e `white-wizard-panel` pelo `release.yml` ([ADR 0075](specs/decisions/0075-github-publico-e-imagens-tmsoftbrasil.md), que encerra a publicação só local da ADR 0018). Para construir localmente: `docker compose build` ou `docker build`. Secrets e a tag de release ficam com o mantenedor ([spec 018](specs/018-verificacao-ci-release.md), "Passos do humano").
 
 ## Licença
 

@@ -151,5 +151,5 @@ Códigos de saída: `0` tudo gravado (ou `skipped`), `1` sonda em erro ou falha 
 
 ## Agendamento
 
-- **CI:** [.github/workflows/drift.yml](../.github/workflows/drift.yml) roda todo dia às 06:00 UTC e por `workflow_dispatch`, compila o `wwz-drift`, roda `check --output json --out tmp/drift.json` com as chaves dos secrets, publica o relatório como artefato e falha o job no código 3. Fica inativo até existir o remoto ([ADR 0018](../specs/decisions/0018-publicacao-local.md)).
+- **CI:** [.github/workflows/drift.yml](../.github/workflows/drift.yml) roda todo dia às 06:00 UTC e por `workflow_dispatch`, compila o `wwz-drift`, roda `check --output json --out tmp/drift.json` com as chaves dos secrets, publica o relatório como artefato e falha o job no código 3. Vale desde que o repositório é público no GitHub ([ADR 0075](../specs/decisions/0075-github-publico-e-imagens-tmsoftbrasil.md)); as chaves são secrets cadastrados pelo mantenedor, e `gh workflow disable drift.yml` desliga o agendamento.
 - **Local:** o passo `drift` do `make verify-heavy` roda o `check` no Mac (nunca no servidor) e grava `tmp/heavy/<carimbo>/drift.json`. Ele é pulado com `HEAVY_DRIFT=0` ou quando não há arquivo de chaves nem variáveis. Ver [verificacao.md](verificacao.md#verify-heavy).

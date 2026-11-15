@@ -126,7 +126,7 @@ O que importa nesse arquivo:
 - **auth: keys**: agora a chave importa. Chave desconhecida recebe 401, como na OpenAI. Isso serve para testar o roteador com credencial errada;
 - **accounts**: onde ficam os limites. Os limites contam **na conta**, não na chave, como nos provedores de verdade;
 - **keys**: liga cada chave à sua conta, ao seu perfil de erros e ao seu perfil de latência. A conta 1 usa latência `fast` (zero), as demais usam `gpt-4o-like` (TTFT de uns 350 ms);
-- **profiles.errors**: os dez perfis de falha. Os tipos de erro aumentam junto com a taxa, e a partir da conta 5 aparece falha no meio do stream (`mid_stream_rate`);
+- **profiles.errors**: os dez perfis de falha. Os tipos de erro aumentam junto com a taxa, e a partir da conta 5 aparece falha no meio do stream (`mid_stream_rate`). A partir da conta 8 entra o `gateway_timeout`: o 504 só sai depois do `timeout_delay`, que por padrão é 30 s, como num gateway de verdade, então essas requisições ficam 30 s em voo (cabe no `--timeout 120s` do `wwz-load`). Para um 504 rápido, acrescente `timeout_delay: 1s` ao perfil (specs 003 e 009);
 - **A conta 1 não declara `limits`**: sem limite é sem limite. Os headers `x-ratelimit-*` dela mostram um teto informativo, mas nada é bloqueado.
 
 Para validar a configuração, execute:

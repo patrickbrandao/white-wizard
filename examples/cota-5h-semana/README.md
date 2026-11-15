@@ -67,7 +67,7 @@ de ~18 000 s. `ws-semana`: 10 respostas 200 e depois 429 `weekly` com
 `./smoke.sh` (ou `make example NAME=cota-5h-semana`, ~15 s):
 
 - `ws-5h`: 7 a 9 respostas 200 até o 429 `GoUsageLimitError` / `5 hour`, com
-  `retry-after` de 14 400 a 18 010 s; `usage.opencode.list_cost` de ~US$ 1,50 por chamada (o `allowance` é o valor com o desconto do plano)
+  `retry-after` de 14 400 a 18 010 s; `usage.opencode.list_cost` e `usage.opencode.allowance` iguais, de ~US$ 1,50 por chamada (o real usa 0,6× o preço de lista nos modelos não Gemini; aqui `catalogs.opencode-go.allowance_factor: 1` mantém a cota caindo pelo preço de lista)
   e gasto da conta (`GET /admin/entities/account/ws-5h`) em US$ 12;
   `GET /zen/go/v1/usage` com 5 h em 100 %, semana em 40 %, mês em 20 % e
   `rolling.resetsAt` 5 h depois do primeiro gasto (17 000 a 18 000 s à frente).

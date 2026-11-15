@@ -10,7 +10,9 @@ info:
     Regras gerais:
     - `/admin/*` exige `Authorization: Bearer <WWZ_ADMIN_TOKEN>` (ADR 0004); comparação em tempo
       constante; token ausente ou inválido devolve 401. Sem token configurado o control plane só
-      escuta em 127.0.0.1.
+      escuta em 127.0.0.1 e, em `/admin/*`, recusa com 403 (`LocalBrowserRefused`) o `Host` fora
+      de loopback e o pedido com `Origin`, e com 415 (`UnsupportedMediaType`) o `POST` sem JSON
+      (spec 013).
     - `/health`, `/health/ready`, `/metrics` e `/dashboard` são abertos (o `/dashboard` é HTML
       estático e chama `/admin/stats` com o token informado pelo operador na página).
     - Corpos JSON usam `snake_case`, os mesmos nomes do YAML de configuração (spec 003).
@@ -139,6 +141,8 @@ paths:
                 $ref: '#/components/schemas/ConfigDocument'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
     post:
       tags: [config]
       operationId: patchConfig
@@ -189,6 +193,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
 
@@ -210,6 +216,8 @@ paths:
                 $ref: '#/components/schemas/Stats'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
 
   /admin/reset:
     post:
@@ -236,6 +244,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -272,6 +284,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
 
   /admin/scenarios:
     get:
@@ -287,6 +301,8 @@ paths:
                 $ref: '#/components/schemas/ScenarioList'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
     post:
       tags: [cenarios]
       operationId: loadScenarios
@@ -318,6 +334,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
     delete:
@@ -337,6 +355,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -369,6 +389,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
     get:
       tags: [caos]
       operationId: listChaos
@@ -382,6 +406,8 @@ paths:
                 $ref: '#/components/schemas/ChaosList'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
     delete:
       tags: [caos]
       operationId: stopChaos
@@ -405,6 +431,8 @@ paths:
                   stopped: { type: integer, minimum: 0 }
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
 
   /admin/chaos/next:
     post:
@@ -432,6 +460,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
 
   /admin/entities:
     get:
@@ -464,6 +496,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -483,6 +517,8 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -513,6 +549,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -531,6 +571,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -556,6 +600,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -574,6 +622,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -612,6 +664,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -642,6 +698,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
         '404':
@@ -672,6 +732,8 @@ paths:
                   - $ref: '#/components/schemas/ResilienceList'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -711,6 +773,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -752,6 +818,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -786,6 +856,10 @@ paths:
           $ref: '#/components/responses/Invalid'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/LocalBrowserRefused'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -830,6 +904,19 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           example: { error: unauthorized, message: missing or invalid bearer token }
+    LocalBrowserRefused:
+      description: |
+        Só sem token configurado (`WWZ_ADMIN_TOKEN` e `admin.token` vazios): o pedido tem `Host`
+        diferente de `127.0.0.1`, `localhost` ou `[::1]` (com ou sem porta; contra DNS rebinding)
+        ou traz o header `Origin` (contra CSRF de uma página no navegador local); nada foi
+        aplicado (spec 013). Com token configurado esta resposta não ocorre.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            error: forbidden
+            message: without a token the control plane refuses browser requests (Origin header)
     Invalid:
       description: Corpo ou parâmetro inválido; nada foi aplicado.
       content:
@@ -843,7 +930,12 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     UnsupportedMediaType:
-      description: Content-Type não aceito.
+      description: |
+        Content-Type não aceito. Sem token configurado (`WWZ_ADMIN_TOKEN` e `admin.token` vazios),
+        todo `POST` de `/admin/*` sem `Content-Type: application/json` ou
+        `application/merge-patch+json` recebe 415 (`error: unsupported_media_type`), inclusive o
+        corpo vazio de `POST /admin/config`; `POST /admin/scenarios` segue exigindo YAML
+        (spec 013).
       content:
         application/json:
           schema:
@@ -875,7 +967,7 @@ components:
       properties:
         error:
           type: string
-          description: Código curto (`unauthorized`, `invalid`, `not_found`, `unsupported_media_type`, `store_unavailable`, `internal`).
+          description: Código curto (`unauthorized`, `forbidden`, `invalid`, `not_found`, `unsupported_media_type`, `store_unavailable`, `internal`).
         message:
           type: string
         details:

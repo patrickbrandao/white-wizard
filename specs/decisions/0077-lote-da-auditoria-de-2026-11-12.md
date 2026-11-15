@@ -57,6 +57,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 24. **Prazo por escrita do stream (relatório 497 da auditoria de 2026-11-15).** Cada escrita de chunk de um stream tem prazo fixo de 30 s para avançar, renovado a cada escrita, limitado ao `server.write_timeout` absoluto quando ele existe, sem chave YAML. Vale também para o chunk que o fasthttp escreve antes do modo direto. Ao estourar, o cliente é `client_gone`, com `Finish` e vaga liberada.
 25. **Detector de desconexão e reset sob TLS (relatório 498 da auditoria de 2026-11-15).** Sob TLS, o detector de desconexão espia o cabeçalho do registro TLS no socket cru: um alerta (tipo 21, ou tipo 23 com 19 bytes no TLS 1.3) conta como cliente que saiu; outro registro é dado e encerra a observação. O reset (`connection_reset`, `stream_reset`) fecha o socket cru com linger 0, sem `close_notify`.
 26. **Control plane sem token desconfia do navegador local (relatório 495 da auditoria de 2026-11-15).** Sem token configurado, `/admin/*` recusa com 403 o `Host` que não seja `127.0.0.1`, `localhost` ou `[::1]` (contra DNS rebinding) e qualquer pedido com `Origin` (contra CSRF), e com 415 o `POST` sem `application/json`/`application/merge-patch+json`, inclusive com corpo vazio. `POST /admin/scenarios` mantém a exigência de YAML; `DELETE` exige preflight e fica coberto pelo `Origin`. Com token nada muda.
+27. **Padrão de `trusted_proxies` e loopback IPv6 (relatório 496 da auditoria de 2026-11-15; decisão do humano em 2026-11-15).** O padrão de `server.trusted_proxies` vazio é a lista de faixas privadas e reservadas de `internal/clientip` (o código vale; a spec 003 foi corrigida). A lista mantém as faixas da regra do humano sobre IP real atrás de proxy, inclusive `4000::/2` e `8000::/1`, e acrescenta só `::1/128`, para que um proxy no loopback IPv6 seja confiado como um em `127.0.0.1`. `TRUSTED_PROXIES` vence o YAML e substitui a lista inteira.
 
 ## Consequências
 - Item 1: um schema estrito com erro abaixo do 32º nível é aceito pelo wwz; se o real recusa schemas tão fundos, é uma divergência conhecida, registrada na spec 006 ("Não conferidos no real", OpenAI). Specs 004, 006 e 014 atualizadas.
@@ -85,6 +86,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 24: um cliente parado sem fechar a conexão é `client_gone` em até 30 s; streams lentos lidos normalmente não são cortados, porque o intervalo entre escritas não conta.
 - Item 25: um cliente que fecha com `close_notify` é detectado como `client_gone`; um registro de dados de 19 bytes no TLS 1.3 seria um falso positivo (improvável num cliente HTTP).
 - Item 26: `/dashboard` (GET da mesma origem), `wwz-load` e painel seguem funcionando; o painel passa a mandar `Content-Type: application/json` em todo POST. Um cliente que acesse o admin sem token por um nome que não seja de loopback, ou faça POST sem `Content-Type`, recebe 403/415. Spec 013 atualizada; `cmd/wwz/openapi.yaml` ainda não lista esses 403/415.
+- Item 27: onde o peer é privado mas não escreve `X-Forwarded-For` (proxy TCP, rede Docker, VPN, CGNAT), o cliente escolhe o próprio IP até o operador declarar só o IP do proxy reverso; `deploy/prod/README.md` explica como restringir. A lista diverge da regra do humano em um item (`::1/128`).
 
 ## Gatilhos de revisão
 - Item 1: gravar no real (`testdata/real/openai/validation/`) o limite de aninhamento de um schema `strict: true` e o status, o `code` e o texto do erro; com a fixture, rever o teto e o que o wwz responde além dele.
@@ -113,3 +115,4 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 24: um cliente legítimo com janela TCP parada por mais de 30 s, ou pedido de tornar o prazo configurável (então entra na spec 003).
 - Item 25: um falso positivo observado, ou suítes TLS com tag AEAD diferente de 16 bytes.
 - Item 26: um cliente legítimo sem token que precise de outro `Host` ou mande `Origin`, ou `/admin/*` ganhar uma interface no navegador que faça POST.
+- Item 27: o wwz passar a ler PROXY protocol, ou a revisão da regra do humano sobre a lista padrão.

@@ -36,3 +36,22 @@ func TestReloadAndPatchLogWarnings(t *testing.T) {
 		t.Errorf("patch did not log the warning: %s", buf.String())
 	}
 }
+
+// POST /admin/scenarios loads a scenario with repeat, goto and fallback
+// (accepted and not executed, ADR 0077 item 6) and logs one warning for
+// each; the response does not change.
+func TestPostScenariosLogsInertFields(t *testing.T) {
+	var buf bytes.Buffer
+	s := newServer(t, fastCfg, func(o *Options) {
+		o.Logger = slog.New(slog.NewTextHandler(&buf, nil))
+	})
+	body := "name: inert\nfallback: echo\nsteps:\n  - id: s1\n    content: hi\n    repeat: {times: 2}\n    goto: s1\n"
+	r := do(t, s, "POST", "/admin/scenarios", "application/yaml", body)
+	want(t, r, 200)
+	if strings.TrimSpace(string(r.body)) != `{"loaded":["inert"],"replaced":[]}` {
+		t.Fatalf("body: %s", r.body)
+	}
+	if n := strings.Count(buf.String(), "is accepted but not executed in this version"); n != 3 {
+		t.Fatalf("%d warnings, logs:\n%s", n, buf.String())
+	}
+}

@@ -246,6 +246,11 @@ func (s *Server) postScenarios(w http.ResponseWriter, r *http.Request) {
 		}
 		s.eng.Scenarios.Add(sc)
 		loaded = append(loaded, sc.Name)
+		// Accepted and not executed (ADR 0077, item 6): logged, the
+		// response does not change.
+		for _, w := range sc.InertWarnings() {
+			s.log.Warn("admin: " + w)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"loaded": loaded, "replaced": replaced})
 }

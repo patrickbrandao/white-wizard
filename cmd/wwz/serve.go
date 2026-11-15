@@ -270,12 +270,21 @@ func builtinScenarios() ([]*scenario.Scenario, error) {
 }
 
 // addScenario registers s in reg, logging at info when it replaces one with
-// the same name.
+// the same name and at warn its fields that are not executed.
 func addScenario(reg *scenario.Registry, s *scenario.Scenario, log *slog.Logger) {
 	if reg.Get(s.Name) != nil {
 		log.Info("scenario overridden", "name", s.Name)
 	}
 	reg.Add(s)
+	logInert(s, log)
+}
+
+// logInert logs the fields of s that are accepted and not executed (ADR
+// 0077, item 6).
+func logInert(s *scenario.Scenario, log *slog.Logger) {
+	for _, w := range s.InertWarnings() {
+		log.Warn(w)
+	}
 }
 
 // loadScenarios adds the built-in scenarios (unless scenarios.builtin is
@@ -310,6 +319,9 @@ func loadScenarios(reg *scenario.Registry, c *config.Config, log *slog.Logger) {
 		for _, n := range loaded {
 			if before[n] {
 				log.Info("scenario overridden", "name", n)
+			}
+			if s := reg.Get(n); s != nil {
+				logInert(s, log)
 			}
 		}
 		if len(loaded) > 0 {

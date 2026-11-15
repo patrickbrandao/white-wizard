@@ -50,7 +50,7 @@ Um cenário é uma lista ordenada de passos; a cada requisição o motor olha o 
 
 **`system_matches`** (task 245, ADR 0061): nas rotas OpenAI (chat, completions, responses) casa a **primeira** mensagem `system`/`developer` de `messages` (o parser mantém o system só ali; `core.Request.SystemPrompt()`); nas rotas Anthropic e Gemini casa o `system`/`systemInstruction` de fora das mensagens. Sem system, o campo não casa.
 
-**Campos do cenário:** `name`, `description`, `match` (`tools_include`, `model`, `driver`, `user_message_matches`, `system_matches`, `header`), `vars`, `steps`, `on_no_match`, `on_exhausted`, `step_limit`, `fallback` (`random` ou `echo`) e `tool_call_id_format`.
+**Campos do cenário:** `name`, `description`, `match` (`tools_include`, `model`, `driver`, `user_message_matches`, `system_matches`, `header`), `vars`, `steps`, `on_no_match`, `on_exhausted`, `step_limit`, `fallback` (`random` ou `echo`; aceito com aviso, não executado nesta versão: a resposta de `fallback` é sempre a geração do modelo, [ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 6) e `tool_call_id_format`.
 
 **Ids de tool call (I8).** `tool_call_id_format: encoded` (padrão) gera `<prefixo>_<cenário>_<passo>_<n>_<nonce>`, com prefixo `toolu` nas rotas Messages e `call` nas demais, e o próximo turno identifica o passo pelo id (`expect.last_step`). `native` usa o id real do driver (`call_` + 24 base62, `toolu_01…`), idêntico ao provedor; nesse modo `last_step` não existe e `wwz validate` acusa o seu uso. `tool_calls[].id` literal vence os dois.
 
@@ -59,20 +59,20 @@ Um cenário é uma lista ordenada de passos; a cada requisição o motor olha o 
 ```yaml
 name: file-agent-flow
 match:
-  tools_include: [read_file, write_file]   # só casa se o agente oferece essas tools
+  tools_include: [read_file, write_file, edit_file, delete_file]   # só casa se o agente oferece essas tools
 vars:
-  path: "/tmp/{{rand.word}}-{{rand.int 1000 9999}}.txt"
+  path: "/tmp/{{rand_word}}-{{rand_int 1000 9999}}.txt"
 steps:
   - id: read
     expect: { tool_results: 0 }
     reasoning: { tokens: 40..120 }
     tool_calls:
-      - { name: read_file, args: { path: "{{vars.path}}" } }
+      - { name: read_file, args: { path: "{{.vars.path}}" } }
 
   - id: write
     expect: { last_tool: read_file }
     tool_calls:
-      - { name: write_file, args: { path: "{{vars.path}}", content: "{{lorem 300}}" } }
+      - { name: write_file, args: { path: "{{.vars.path}}", content: "{{lorem 300}}" } }
 
   - id: edit
     expect: { last_tool: write_file, last_tool_result_matches: "(?i)ok|written|success" }
@@ -81,15 +81,15 @@ steps:
 
   - id: edit-failed
     expect: { last_tool: write_file }           # resultado não bateu no regex acima
-    content: "A gravação falhou: {{state.last_tool_result}}. Vou tentar de novo."
+    content: "A gravação falhou: {{.state.LastToolResult}}. Vou tentar de novo."
     tool_calls:
-      - { name: write_file, args: { path: "{{vars.path}}", content: "{{lorem 100}}" } }
+      - { name: write_file, args: { path: "{{.vars.path}}", content: "{{lorem 100}}" } }
 
   - id: delete
     expect: { last_tool: edit_file }
     latency: { ttft: 2s }                        # override só neste passo
     tool_calls:
-      - { name: delete_file, args: { path: "{{vars.path}}" } }
+      - { name: delete_file, args: { path: "{{.vars.path}}" } }
 
   - id: done
     expect: { last_tool: delete_file }
@@ -104,7 +104,9 @@ steps:
 on_no_match: fallback
 ```
 
-**Variáveis.** `vars` são calculadas uma vez por conversa, de forma determinística: a semente é o hash da primeira mensagem do usuário + `seed` global, então o mesmo `path` aparece em todos os passos sem o servidor guardar estado. Templates têm acesso a `vars`, `state`, `req` (modelo, última mensagem, tools) e funções `rand.*`, `lorem`, `now`, `uuid`, `pick [a b c]`.
+**Variáveis.** `vars` são calculadas uma vez por conversa, de forma determinística: a semente é o hash da primeira mensagem do usuário + `seed` global, então o mesmo `path` aparece em todos os passos sem o servidor guardar estado.
+
+**Templates.** Valores de `vars`, `content` e `reasoning` literais, `tool_calls[].name`, `args` e `overlay` são Go `text/template`. Os dados levam ponto: `{{.vars.<nome>}}`; `{{.state.<Campo>}}`, com os campos do estado em CamelCase (`Turn`, `ToolResults`, `LastTool`, `LastToolResult`, `LastStep`, `ToolsAvailable`, `StepsSeen`…); `{{.req.model}}`, `{{.req.last_user_message}}`, `{{.req.tools}}` e `{{.req.driver}}`. Funções: `rand_word`, `rand_int a b`, `rand_float a b`, `lorem n`, `text n`, `uuid`, `now`, `pick "a" "b" "c"`, `last_user_message`, `json v`, `upper s` e `lower s`. A forma com ponto entre nome e função (`rand.word`, `vars.path`) não existe: `wwz validate` a recusa como função não definida. O exemplo acima é conferido por teste (`internal/scenario`), que o passa pelas checagens de `wwz validate`.
 
 **Campos de um passo**
 
@@ -118,8 +120,8 @@ on_no_match: fallback
 | `finish_reason` | `stop`, `length`, `tool_calls`, `content_filter` |
 | `error` | Tipo de erro da seção 7, para forçar erro neste passo |
 | `latency` | Override do perfil só neste passo |
-| `repeat` | `{times: N}` repete o passo N turnos antes de avançar (agente que insiste) |
-| `goto` | Nome de outro passo para loops explícitos |
+| `repeat` | `{times: N}`, repetir o passo N turnos antes de avançar (agente que insiste). Aceito com aviso, não executado nesta versão ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 6) |
+| `goto` | Nome de outro passo para loops explícitos (o destino precisa existir). Aceito com aviso, não executado nesta versão ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 6) |
 | `weight` | Quando vários passos casam, sorteio ponderado em vez do primeiro |
 | `speed`, `stall`, `cut_after_tokens` | Timing do passo (I6): multiplicador de velocidade, pausa `{after_tokens, duration}` e corte do stream após N tokens |
 | `fail_first` | `{times, error, retry_after_ms, message}`: erro só nas N primeiras tentativas (I7, `attempts:` no store) |
@@ -131,7 +133,7 @@ on_no_match: fallback
 - O conteúdo, o raciocínio e as tool calls da resposta são a concatenação dos eventos até o primeiro `finish`; eventos depois dele são ignorados (no stream e no não-stream). Sem `finish`, o motivo é `tool_calls` quando há chamadas e `stop` nos demais casos.
 - No stream os eventos são reproduzidos em ordem pelo `StreamWriter`: `text`/`reasoning` viram um delta cada (com o `itl`/`reasoning_itl` do perfil), `tool_call` emite a chamada inteira (início, argumentos em pedaços, fim), `ping` um keep-alive do dialeto e `delay` uma pausa sem frame. `usage` não gera frame próprio: o `usage` é calculado do conteúdo da timeline e vai junto com o `finish` (ou no chunk final de `include_usage`). `error` emite o erro no meio do stream, no formato do dialeto, e encerra sem `finish`.
 - No não-stream, um `error` antes do `finish` vira a resposta inteira: depois do tempo simulado, sai o erro HTTP do tipo indicado no formato do driver, no lugar do corpo de sucesso. `ping`, `delay` e `usage` não têm efeito no não-stream além do tempo.
-- O texto da timeline (`text` e `name` do `tool_call`) recebe só os placeholders simples `{{model}}`, `{{last_user_message}}`, `{{request_id}}` e `{{prompt_tokens}}`; demais expressões (`vars`, `state`, `rand.*`…) ficam literais. `args` vai como está, serializado em JSON.
+- O texto da timeline (`text` e `name` do `tool_call`) recebe só os placeholders simples `{{model}}`, `{{last_user_message}}`, `{{request_id}}` e `{{prompt_tokens}}`; demais expressões (`.vars`, `.state`, `rand_word`…) ficam literais. `args` vai como está, serializado em JSON.
 
 **`semantic_match` (I12).** `{text: "...", threshold: 0.5}` ou só o texto (`threshold` 0,5). Casa quando a similaridade de cosseno entre os vetores de frequência de palavras (minúsculas; palavra = sequência de letras e dígitos) da última mensagem do usuário e de `text` é ≥ `threshold` (0 < t ≤ 1). Lexical e determinística, sem embeddings.
 
@@ -139,7 +141,7 @@ on_no_match: fallback
 
 | Nome | Fluxo |
 | --- | --- |
-| `file-agent-flow` | O fluxo acima: list → read → write → resposta |
+| `file-agent-flow` | O fluxo acima: read → write → edit → delete → resposta |
 | `search-then-answer` | `web_search` → `fetch` → resposta |
 | `multi-tool-parallel` | 3 tool calls na mesma resposta (`parallel: true`) → resposta depois dos 3 resultados |
 | `retry-on-error` | 429 com `retry-after` na primeira tentativa do passo da tool (`fail_first`, I7) → a nova tentativa traz a tool call → resposta |
@@ -150,4 +152,4 @@ Carga: embutidos primeiro (salvo `scenarios.builtin: false`), depois `scenarios.
 
 **Origem não é registrada ([ADR 0059](decisions/0059-lote-da-rodada-5-achados-de-spec.md)).** O registro guarda só o nome e o cenário; não marca se veio do binário, de `dir`, de `files` ou de `POST /admin/scenarios`. Por isso, numa recarga com `scenarios.builtin: false`, o wwz remove do registro todo cenário com o nome de um dos seis embutidos, mesmo que o operador o tenha substituído por um arquivo de `dir`/`files` (que é recarregado em seguida e volta) ou o tenha carregado por `POST /admin/scenarios` com o mesmo nome (esse some até ser enviado de novo). Quem quer um cenário próprio com nome de embutido usa `dir`/`files`, não o POST, ao desligar `builtin`. Os seis nomes estão em `scenarios/embed.go` (`scenarios.Files()`); `docs/configuracao.md` lista a chave `scenarios.builtin` e os seis.
 
-**Validação.** `wwz validate scenarios/*.yaml` confere sintaxe, passos inalcançáveis e templates; `wwz simulate --scenario file-agent-flow --turns 6` roda o cenário em memória e imprime cada resposta sem subir servidor.
+**Validação.** `wwz validate scenarios/*.yaml` confere sintaxe, passos inalcançáveis e templates, e avisa (sem recusar) cada `repeat`, `goto` e `fallback` preenchido, aceitos e não executados nesta versão; o mesmo aviso sai no log da carga por `scenarios.dir`/`scenarios.files` e de `POST /admin/scenarios`, cuja resposta não muda ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 6); `wwz simulate --scenario file-agent-flow --turns 6` roda o cenário em memória e imprime cada resposta sem subir servidor.

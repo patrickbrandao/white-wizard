@@ -67,6 +67,7 @@ func (s *Scenario) Check(opts CheckOptions) Report {
 	if s.StepLimit < 0 {
 		errf("step_limit must not be negative, got %d", s.StepLimit)
 	}
+	rep.Warnings = append(rep.Warnings, s.InertWarnings()...)
 
 	// Templates.
 	funcs := (&tplContext{tk: generate.Simulated{}}).funcs()

@@ -577,16 +577,29 @@ func WriteResponses(h *Hooks, w core.ResponseWriter, req *core.Request, resp *co
 	v := newRespView(req, resp)
 	status, incomplete := respStatus(resp.FinishReason)
 	body := h.shape(PartResponse, v.object(status, v.items(resp, status), ResponsesUsage(resp.Usage), completedAt(status), incomplete, true, v.finalTier()))
-	b, _ := responsesFormat.Marshal(body) // decoded JSON values always encode
+	// The body echoes the tools and text.format of the request indented: a
+	// schema nested n levels makes it of the order of n² bytes, so it is
+	// sized first and written in pieces, never held whole (spec 004).
+	b, _ := responsesFormat.Body(body) // decoded JSON values always encode
 	w.Status(200)
 	w.Header("Content-Type", "application/json")
-	w.Header("Content-Length", strconv.Itoa(len(b)))
+	w.Header("Content-Length", strconv.Itoa(b.Len()))
 	h.successHeaders(w, req, resp, rl)
 	for k, val := range resp.Headers {
 		w.Header(k, val)
 	}
-	if _, err := w.Write(b); err != nil {
+	if err := writeSized(w, b); err != nil {
 		return err
 	}
 	return w.Flush()
+}
+
+// writeSized sends b through the transport's sized body when it has one,
+// else in pieces through Write.
+func writeSized(w core.ResponseWriter, b *Body) error {
+	if sw, ok := w.(core.SizedBodyWriter); ok {
+		return sw.WriteSized(b, b.Len())
+	}
+	_, err := b.WriteTo(w)
+	return err
 }

@@ -2,7 +2,9 @@ package oai
 
 import (
 	"encoding/json"
+	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -344,5 +346,30 @@ func TestRespContent(t *testing.T) {
 	}
 	if text, _, _ = respContent(json.RawMessage(`[1]`)); text != "[1]" {
 		t.Errorf("bad parts: %q", text)
+	}
+}
+
+// sizedWriter is a MemWriter whose transport takes a sized body.
+type sizedWriter struct {
+	*core.MemWriter
+	size int
+}
+
+func (w *sizedWriter) WriteSized(body io.Reader, size int) error {
+	w.size = size
+	_, err := io.Copy(w.MemWriter, body)
+	return err
+}
+
+// TestWriteResponsesSized: a transport with a sized body gets the body
+// through it, with the size of the Content-Length.
+func TestWriteResponsesSized(t *testing.T) {
+	h := DefaultHooks()
+	w := &sizedWriter{MemWriter: core.NewMemWriter()}
+	if err := WriteResponses(&h, w, streamReq(`{}`), respFixed(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if w.size == 0 || w.size != len(w.Body()) || w.Headers()["Content-Length"] != strconv.Itoa(w.size) {
+		t.Errorf("size %d, body %d, Content-Length %q", w.size, len(w.Body()), w.Headers()["Content-Length"])
 	}
 }

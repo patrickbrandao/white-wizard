@@ -23,6 +23,16 @@ type ResponseWriter interface {
 	Fault(f TransportFault) bool
 }
 
+// SizedBodyWriter is a ResponseWriter that can send a non-streaming body of
+// a known size from body, after the status and the headers, without holding
+// the body in memory: the transport copies it to the connection (with
+// io.WriterTo when body has it) once the handler returns. Drivers use it
+// for bodies much larger than the request (the indented echo of a deep
+// schema, spec 004) and fall back to Write when the writer lacks it.
+type SizedBodyWriter interface {
+	WriteSized(body io.Reader, size int) error
+}
+
 // StreamWriter receives the engine's abstract events and emits the dialect's
 // wire format. Every driver provides one. The engine calls the methods in this
 // order: Start, then any number of ReasoningDelta / TextDelta /

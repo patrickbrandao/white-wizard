@@ -127,6 +127,23 @@ func (w *fastWriter) Write(p []byte) (int, error) {
 
 var errClientGone = errors.New("client gone")
 
+// WriteSized sends a non-streaming body of size bytes from body
+// (core.SizedBodyWriter): fasthttp copies it to the connection after the
+// handler returns, with body.WriteTo when it has it, so the body is never
+// held whole. The status and the headers set before go out as they are,
+// with Content-Length size. In a stream it is a plain write.
+func (w *fastWriter) WriteSized(body io.Reader, size int) error {
+	if w.isStreaming() {
+		_, err := io.Copy(writerOnly{w}, body)
+		return err
+	}
+	w.ctx.SetBodyStream(body, size)
+	return nil
+}
+
+// writerOnly hides the other methods of a writer from io.Copy.
+type writerOnly struct{ io.Writer }
+
 // WriteFrame is Write(p) followed by Flush under one lock (sse.FrameWriter):
 // in direct mode the frame goes out as one chunk in one write call.
 func (w *fastWriter) WriteFrame(p []byte) error {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"runtime"
 	"strings"
@@ -58,8 +59,9 @@ func TestStrictSchemasDepth(t *testing.T) {
 	// 9 990 levels of items: about 100 kB that the old walk turned into
 	// more than 1 GiB, copying the rest of the schema at every level, before
 	// the key was looked at; with a good key the count of the tool tokens
-	// did the same. (Responses echoes the tools indented in its body, a cost
-	// of its own: the good key is measured on Chat Completions only.)
+	// did the same. Responses with a good key is measured apart, below: it
+	// echoes the tools indented, so its body grows with the square of the
+	// depth.
 	deep := nest(9990)
 	wide := `{"properties":{"` + strings.Repeat("k", 512<<10) + `":{"anyOf":[` +
 		strings.Repeat(`{"type":"object","additionalProperties":false},`, 11_154) + `{"type":"object","additionalProperties":false}]}}}`
@@ -91,5 +93,64 @@ func TestStrictSchemasDepth(t *testing.T) {
 		if b := after.TotalAlloc - before.TotalAlloc; b > c.limit {
 			t.Errorf("%s: a body of %d bytes allocated %d bytes", c.name, len(c.body), b)
 		}
+	}
+}
+
+// TestResponsesDeepToolsEcho: Responses echoes the tools and text.format
+// of the request indented by 2 spaces a level, as the real does, so a schema
+// nested 9 990 levels (a request of 100 kB) makes a body of about 200 MB
+// (spec 004). The body is json.Indent's, byte for byte, and the server
+// writes it to the connection in pieces: the request allocates the body the
+// test client reads plus a fixed margin, where building the compact and the
+// indented documents in memory, then copying them, took about 10 times the
+// body (2 GiB for 9 990 levels).
+func TestResponsesDeepToolsEcho(t *testing.T) {
+	h := start(t, strictDepthCfg, nil)
+	const leaf = `{"type":"object"}`
+	nest := func(n int) string { return strings.Repeat(`{"items":`, n) + leaf + strings.Repeat(`}`, n) }
+	tool := func(schema string) string {
+		return `{"model":"wwz-fast","input":"hi","tools":[{"type":"function","name":"w","strict":true,"parameters":` + schema + `}]}`
+	}
+	format := func(schema string) string {
+		return `{"model":"wwz-fast","input":"hi","text":{"format":{"type":"json_schema","name":"o","schema":` + schema + `}}}`
+	}
+	for _, c := range []struct {
+		name string
+		body string
+	}{
+		{"tools 2000", tool(nest(2000))},
+		{"text.format 2000", format(nest(2000))},
+		{"tools 9990", tool(nest(9990))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			resp := h.do("POST", "/v1/responses", oaiAuth, c.body)
+			runtime.ReadMemStats(&after)
+			body := resp.Body()
+			if resp.StatusCode() != 200 {
+				t.Fatalf("%d %.300s", resp.StatusCode(), body)
+			}
+			if n := resp.Header.ContentLength(); n != len(body) {
+				t.Errorf("Content-Length %d, body %d", n, len(body))
+			}
+			if len(body) < 2000*2000 {
+				t.Errorf("a body of %d bytes: the schema is not echoed indented", len(body))
+			}
+			if b := after.TotalAlloc - before.TotalAlloc; b > uint64(len(body))+48<<20 {
+				t.Errorf("a body of %d bytes allocated %d bytes", len(body), b)
+			}
+			if len(body) < 64<<20 {
+				var compact, indented bytes.Buffer
+				if err := json.Compact(&compact, body); err != nil {
+					t.Fatal(err)
+				}
+				_ = json.Indent(&indented, compact.Bytes(), "", "  ")
+				if !bytes.Equal(indented.Bytes(), body) {
+					t.Error("the body is not json.Indent's")
+				}
+			}
+		})
 	}
 }

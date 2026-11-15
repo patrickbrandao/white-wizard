@@ -1,7 +1,9 @@
 package oai_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -83,6 +85,106 @@ func TestFormat(t *testing.T) {
 		t.Fatal("unencodable value: want an error")
 	}
 }
+
+// piecesWriter records the body and the largest piece written at once.
+type piecesWriter struct {
+	b     []byte
+	calls int
+	max   int
+}
+
+func (w *piecesWriter) Write(p []byte) (int, error) {
+	w.calls++
+	w.max = max(w.max, len(p))
+	w.b = append(w.b, p...)
+	return len(p), nil
+}
+
+// TestFormatIndentLikeEncodingJSON: the indented layout is json.Indent's
+// byte for byte, whether appended (Append), sized (Body.Len), written in
+// pieces (Body.WriteTo) or read (Body.Read); and a deep document is written
+// in bounded pieces, never as one indented buffer (spec 004).
+func TestFormatIndentLikeEncodingJSON(t *testing.T) {
+	nest := func(n int) string {
+		return strings.Repeat(`{"items":`, n) + `{"type":"object"}` + strings.Repeat(`}`, n)
+	}
+	docs := []string{
+		`{}`, `[]`, `1`, `"s"`, `null`, `{"a":{},"b":[],"c":[{}],"d":[[]]}`,
+		`{"k":"{[,:]}\"\\","e":"\u2028 \\\" , : { ["}`, `[1,2,[3,[4,{"x":[]}]]]`,
+		` { "spaced" : [ 1 , 2 ] , "t" : true } `, "{\"tab\":\t1,\n\"nl\":\r\n2}",
+		`{"<":"&>"}`, nest(1), nest(40), nest(3000),
+		// A string longer than a piece goes out on its own.
+		`{"a":[1,{"long":"` + strings.Repeat("x", 100<<10) + `","b":{}}]}`,
+	}
+	for _, f := range []oai.Format{{Indent: "  ", RawHTML: true}, {Indent: "    ", Newline: true}, {Indent: "\t", Prefix: "\n \n"}} {
+		for _, d := range docs {
+			// The layout before bodies were written in pieces: the compact
+			// encoding, then json.Indent.
+			compact, err := oai.Format{RawHTML: f.RawHTML}.Marshal(json.RawMessage(d))
+			if err != nil {
+				t.Fatalf("%q: %v", d, err)
+			}
+			var buf bytes.Buffer
+			buf.WriteString(f.Prefix)
+			if err := json.Indent(&buf, compact, "", f.Indent); err != nil {
+				t.Fatalf("%q: %v", d, err)
+			}
+			if f.Newline {
+				buf.WriteByte('\n')
+			}
+			want := buf.String()
+			v := json.RawMessage(d)
+			if got, err := f.Marshal(v); err != nil || string(got) != want {
+				t.Errorf("%+v %.40q: Append %.80q, want %.80q", f, d, got, want)
+			}
+			body, err := f.Body(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body.Len() != len(want) {
+				t.Errorf("%+v %.40q: Len %d, want %d", f, d, body.Len(), len(want))
+			}
+			var w piecesWriter
+			if n, err := body.WriteTo(&w); err != nil || int(n) != len(want) || string(w.b) != want {
+				t.Errorf("%+v %.40q: WriteTo %d %v %.80q, want %.80q", f, d, n, err, w.b, want)
+			}
+			// A run of the compact document longer than a piece goes out
+			// as it is; indented bytes are never gathered past a piece.
+			if w.max > max(64<<10, len(compact)) {
+				t.Errorf("%+v %.40q: a piece of %d bytes", f, d, w.max)
+			}
+			if got, err := io.ReadAll(body); err != nil || string(got) != want {
+				t.Errorf("%+v %.40q: Read %v %.80q, want %.80q", f, d, err, got, want)
+			}
+		}
+	}
+	// Compact formats render as Append does.
+	for _, f := range []oai.Format{{}, {Newline: true, Prefix: " "}} {
+		o := oai.O("a", oai.O("b", 1), "c", []any{})
+		want, _ := f.Marshal(o)
+		body, _ := f.Body(o)
+		var w piecesWriter
+		if _, err := body.WriteTo(&w); err != nil || string(w.b) != string(want) || body.Len() != len(want) {
+			t.Errorf("%+v: %q (%d), want %q", f, w.b, body.Len(), want)
+		}
+	}
+	if _, err := (oai.Format{Indent: " "}).Body(make(chan int)); err == nil {
+		t.Fatal("unencodable value: want an error")
+	}
+	// A failing writer stops the body.
+	body, _ := oai.Format{Indent: "  "}.Body(json.RawMessage(nest(3000)))
+	if _, err := body.WriteTo(failWriter{}); err == nil {
+		t.Fatal("failing writer: want an error")
+	}
+	body, _ = oai.Format{Indent: "  "}.Body(json.RawMessage(`[{},"` + strings.Repeat("x", 100<<10) + `"]`))
+	if _, err := body.WriteTo(failWriter{}); err == nil {
+		t.Fatal("failing writer, long string: want an error")
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 // TestShapeHook: a gateway reorders and drops fields of every part.
 func TestShapeHook(t *testing.T) {

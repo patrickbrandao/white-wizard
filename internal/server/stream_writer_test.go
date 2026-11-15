@@ -278,3 +278,25 @@ func TestFastWriterReadUnblocksOnClose(t *testing.T) {
 		t.Fatalf("read after close: %v", err)
 	}
 }
+
+// TestWriteSized: a sized body becomes fasthttp's body stream with its
+// Content-Length; in a stream it is written like any other bytes.
+func TestWriteSized(t *testing.T) {
+	ctx := &fasthttp.RequestCtx{}
+	w := newFastWriter(ctx, func() {}, 0, false)
+	var sw core.SizedBodyWriter = w
+	if err := sw.WriteSized(strings.NewReader("abc"), 3); err != nil || !ctx.Response.IsBodyStream() || ctx.Response.Header.ContentLength() != 3 {
+		t.Fatalf("not streaming: %v %v %d", err, ctx.Response.IsBodyStream(), ctx.Response.Header.ContentLength())
+	}
+	if string(ctx.Response.Body()) != "abc" {
+		t.Fatalf("body %q", ctx.Response.Body())
+	}
+	s, _, _ := streamingWriter(t)
+	if err := s.WriteSized(strings.NewReader("xyz"), 3); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Flush()
+	if b := make([]byte, 8); func() string { n, _ := s.Read(b); return string(b[:n]) }() != "xyz" {
+		t.Fatal("streaming: the sized body is not in the stream")
+	}
+}

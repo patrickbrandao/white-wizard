@@ -13,7 +13,7 @@ A=http://127.0.0.1:18001      # control plane (admin, /health, /metrics)
 T='Authorization: Bearer troque-me'
 ```
 
-O YAML montado é [deploy/wwz/wwz.yaml](../deploy/wwz/wwz.yaml); troque com `WWZ_CONFIG_FILE=./meu.yaml docker compose up -d wwz`. Portas publicadas: `WWZ_PORT`, `WWZ_ADMIN_PORT`, `WWZ_PANEL_PORT`, `PROMETHEUS_PORT`, `VALKEY_PORT`. Sem Valkey: `WWZ_STORE=memory WWZ_VALKEY_ADDR=`.
+O YAML montado é [deploy/wwz/wwz.yaml](../deploy/wwz/wwz.yaml); troque com `WWZ_CONFIG_FILE=./meu.yaml docker compose up -d wwz`. Portas publicadas: `WWZ_PORT`, `WWZ_ADMIN_PORT`, `WWZ_PANEL_PORT`, `PROMETHEUS_PORT`, `VALKEY_PORT` e `WWZ_TOOLS_PORT`, todas só em `127.0.0.1` por padrão; `BIND=0.0.0.0 docker compose up -d` (ou outro endereço do host) as abre para a rede, inclusive o Valkey, que não tem senha. Sem Valkey: `WWZ_STORE=memory WWZ_VALKEY_ADDR=`.
 
 **Binário local** (store em memória):
 

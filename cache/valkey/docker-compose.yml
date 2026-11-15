@@ -3,7 +3,8 @@ services:
     image: valkey/valkey:${VALKEY_VERSION:-8.1}-alpine
     command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "${VALKEY_MAXMEMORY:-256mb}"]
     ports:
-      - "${VALKEY_PORT:-16379}:6379"
+      # Sem senha: só no loopback por padrão; BIND=0.0.0.0 abre para a rede (spec 018).
+      - "${BIND:-127.0.0.1}:${VALKEY_PORT:-16379}:6379"
     read_only: true
     tmpfs:
       - /run

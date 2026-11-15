@@ -1231,7 +1231,7 @@ gb_below() {
 
 # free_port: uma porta TCP livre (sempre > 1024), sorteada em 20000-29999, fora
 # da faixa efêmera do macOS/Linux (32768+/49152+), e conferida com bind em
-# 0.0.0.0 e em 127.0.0.1 (o compose publica em 0.0.0.0). FREE_PORT_AVOID lista
+# 0.0.0.0 e em 127.0.0.1 (o compose publica em ${BIND:-127.0.0.1}). FREE_PORT_AVOID lista
 # portas já escolhidas (separadas por espaço) para não repetir.
 free_port() {
 	local py code='

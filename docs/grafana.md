@@ -21,7 +21,7 @@ O Grafana entra na rede padrão do projeto raiz, `<pasta>_default`. Fora do chec
 | `GRAFANA_NETWORK` | `white-wizard_default` | Rede externa onde está o Prometheus |
 | `GRAFANA_PROMETHEUS_URL` | `http://prometheus:9090` | URL do datasource |
 | `GRAFANA_SCRAPE_INTERVAL` | `5s` | Intervalo mínimo das consultas (o mesmo do Prometheus) |
-| `GRAFANA_BIND` / `GRAFANA_PORT` | `127.0.0.1` / `13000` | Porta publicada no host |
+| `GRAFANA_BIND` / `GRAFANA_PORT` | `$BIND`, senão `127.0.0.1` / `13000` | Porta publicada no host; `BIND` é o endereço comum aos composes locais e `GRAFANA_BIND`, quando definido, vence |
 | `GRAFANA_ROOT_URL` | `http://127.0.0.1:13000` | URL pública (produção: `https://<WWZ_HOST_GRAFANA>`, por exemplo `https://grafana-wwz.example.com`) |
 | `GRAFANA_COOKIE_SECURE` | `false` | `true` atrás de HTTPS |
 | `GRAFANA_CPUS` / `GRAFANA_MEMORY` | `1` / `256m` | Limites do container |

@@ -5,6 +5,8 @@
 .grill
 tasks/
 tmp/
+autor/
+.codex/
 bin/
 dist/
 node_modules/

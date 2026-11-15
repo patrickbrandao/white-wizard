@@ -38,8 +38,9 @@ services:
       GRAFANA_PROMETHEUS_URL: ${GRAFANA_PROMETHEUS_URL:-http://prometheus:9090}
       GRAFANA_SCRAPE_INTERVAL: ${GRAFANA_SCRAPE_INTERVAL:-5s}
     ports:
-      # Só no loopback; em produção o acesso é pelo Traefik.
-      - "${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-13000}:3000"
+      # Só no loopback; em produção o acesso é pelo Traefik. GRAFANA_BIND
+      # (legado) vence o BIND comum aos composes locais (spec 018).
+      - "${GRAFANA_BIND:-${BIND:-127.0.0.1}}:${GRAFANA_PORT:-13000}:3000"
     volumes:
       - ./provisioning:/etc/grafana/provisioning:ro
       - ./dashboards:/var/lib/grafana-dashboards:ro

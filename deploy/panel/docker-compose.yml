@@ -27,7 +27,7 @@ services:
       WWZ_PANEL_SESSION_KEY: ${WWZ_PANEL_SESSION_KEY:-}
       WWZ_PANEL_LOG_LEVEL: ${WWZ_PANEL_LOG_LEVEL:-info}
     ports:
-      - "${WWZ_PANEL_PORT:-18002}:8100"
+      - "${BIND:-127.0.0.1}:${WWZ_PANEL_PORT:-18002}:8100"
     volumes:
       - panel-data:/data
       - panel-backup:/backup

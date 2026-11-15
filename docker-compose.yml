@@ -29,8 +29,9 @@ services:
     volumes:
       - ${WWZ_CONFIG_FILE:-./deploy/wwz/wwz.yaml}:/etc/wwz/wwz.yaml:ro
     ports:
-      - "${WWZ_PORT:-18000}:8000"
-      - "${WWZ_ADMIN_PORT:-18001}:9000"
+      # Só no loopback por padrão; BIND=0.0.0.0 abre para a rede (spec 018).
+      - "${BIND:-127.0.0.1}:${WWZ_PORT:-18000}:8000"
+      - "${BIND:-127.0.0.1}:${WWZ_ADMIN_PORT:-18001}:9000"
     depends_on:
       valkey:
         condition: service_healthy
@@ -75,7 +76,7 @@ services:
       WWZ_TOOLS_SEED: ${WWZ_TOOLS_SEED:-0}
       WWZ_TOOLS_TOKEN: ${WWZ_TOOLS_TOKEN:-}
     ports:
-      - "${WWZ_TOOLS_PORT:-18003}:9200"
+      - "${BIND:-127.0.0.1}:${WWZ_TOOLS_PORT:-18003}:9200"
     read_only: true
     tmpfs:
       - /run

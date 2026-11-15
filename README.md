@@ -20,7 +20,7 @@ WWZ_ADMIN_TOKEN=troque-me docker compose up -d --build
 | Prometheus | `http://127.0.0.1:19090` | Raspa o `/metrics` do `wwz` |
 | Valkey | `127.0.0.1:16379` | Estado de limites, bloqueios e eventos |
 
-As portas publicadas mudam por variável (`WWZ_PORT`, `WWZ_ADMIN_PORT`, `WWZ_PANEL_PORT`, `PROMETHEUS_PORT`, `VALKEY_PORT`), e `WWZ_CONFIG_FILE=./meu.yaml` troca o YAML do `wwz` (padrão [deploy/wwz/wwz.yaml](deploy/wwz/wwz.yaml)). Para derrubar: `docker compose down -v`.
+As portas ficam só em `127.0.0.1` por padrão (`BIND=0.0.0.0` abre para a rede) e mudam por variável (`WWZ_PORT`, `WWZ_ADMIN_PORT`, `WWZ_PANEL_PORT`, `PROMETHEUS_PORT`, `VALKEY_PORT`), e `WWZ_CONFIG_FILE=./meu.yaml` troca o YAML do `wwz` (padrão [deploy/wwz/wwz.yaml](deploy/wwz/wwz.yaml)). Para derrubar: `docker compose down -v`.
 
 ```sh
 curl -s http://127.0.0.1:18000/v1/chat/completions \

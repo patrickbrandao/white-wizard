@@ -99,6 +99,9 @@ func TestFallbackValkeyDownAtBoot(t *testing.T) {
 			if _, err := f.List(ctx, "", 0); !errors.Is(err, limits.ErrStoreDown) {
 				t.Fatalf("List = %v", err)
 			}
+			if _, _, err := f.ListKind(ctx, limits.KindKey, 0); !errors.Is(err, limits.ErrStoreDown) {
+				t.Fatalf("ListKind = %v", err)
+			}
 			if _, err := f.Events(ctx, 0); !errors.Is(err, limits.ErrStoreDown) {
 				t.Fatalf("Events = %v", err)
 			}

@@ -25,6 +25,8 @@ type Stats struct {
 	Totals  StatsTotals  `json:"totals"`
 	ByModel []ModelStats `json:"by_model"`
 	ByKey   []KeyStats   `json:"by_key"`
+	// ByKeyTruncated: by_key may be incomplete (report 483).
+	ByKeyTruncated bool `json:"by_key_truncated"`
 }
 
 // StatsTotals mirrors StatsTotals of the openapi.

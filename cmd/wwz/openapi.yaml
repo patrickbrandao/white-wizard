@@ -956,9 +956,18 @@ components:
             $ref: '#/components/schemas/ModelStats'
         by_key:
           type: array
-          description: Uso por chave vindo do store (requisições e gasto).
+          description: >-
+            Uso por chave vindo do store (requisições e gasto): só as entidades do tipo `key`,
+            até 10 000 (as mais recentes). Ausente quando não há chave no store ou a leitura falhou.
           items:
             $ref: '#/components/schemas/KeyStats'
+        by_key_truncated:
+          type: boolean
+          description: >-
+            Presente e `true` quando `by_key` pode estar incompleto: mais de 10 000 chaves, a varredura
+            do store `valkey` parou no teto de 10 páginas do índice `idx:ent` antes do fim, ou a leitura
+            do store falhou (a resposta continua 200 e o erro vai ao log em `warn`). Relatório 483 da
+            auditoria de 2026-11-12.
 
     StatsTotals:
       type: object

@@ -514,3 +514,20 @@ func TestDelta(t *testing.T) {
 		t.Fatal("delta")
 	}
 }
+
+// TestKeysTruncatedWarning (report 483): by_key_truncated from any instance
+// prints a warning under the key table; without it nothing is printed.
+func TestKeysTruncatedWarning(t *testing.T) {
+	at := time.Unix(100, 0)
+	a := Stats{Store: "memory", ByKey: []KeyStats{{Key: "k1", Requests: 1}}}
+	b := Stats{Store: "memory", ByKeyTruncated: true}
+	const warn = "warning: keys may be missing (by_key_truncated in /admin/stats)"
+	f := build(nil, []result{{admin: "a", st: &a}}, at, Config{})
+	if f.KeysTruncated || strings.Contains(Render(f, 0, ""), warn) {
+		t.Fatal("warning without by_key_truncated")
+	}
+	f = build(nil, []result{{admin: "a", st: &a}, {admin: "b", st: &b}}, at, Config{})
+	if !f.KeysTruncated || !strings.Contains(Render(f, 0, ""), warn) {
+		t.Fatalf("no warning: %s", Render(f, 0, ""))
+	}
+}

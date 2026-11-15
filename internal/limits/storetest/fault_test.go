@@ -200,6 +200,20 @@ func (f *faultStore) List(ctx context.Context, status limits.Status, limit int) 
 	return do(f, func() ([]limits.EntityState, error) { return f.inner.List(ctx, status, limit) })
 }
 
+// kindList is the result of ListKind as one value for do.
+type kindList struct {
+	Ents     []limits.EntityState
+	Complete bool
+}
+
+func (f *faultStore) ListKind(ctx context.Context, kind limits.EntityKind, limit int) ([]limits.EntityState, bool, error) {
+	r, err := do(f, func() (kindList, error) {
+		ents, complete, err := f.inner.ListKind(ctx, kind, limit)
+		return kindList{ents, complete}, err
+	})
+	return r.Ents, r.Complete, err
+}
+
 func (f *faultStore) Attempts(ctx context.Context, conversation, step string, ttl time.Duration) (int, error) {
 	return do(f, func() (int, error) { return f.inner.Attempts(ctx, conversation, step, ttl) })
 }

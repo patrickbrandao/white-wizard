@@ -95,7 +95,7 @@ Tudo que o simulador decide (latência sorteada, erro injetado, passo de cenári
 | `GET /admin/config` | Configuração efetiva, já com sobrescritas e com os `tier:<nome>` publicados em `cfg:policies` (spec 012). O tier atribuído a uma conta (`ent:*`, `POST .../tier`) não é gravado nela: lê-se em `tier` do `GET /admin/entities/{tipo}/{id}` ([ADR 0058](decisions/0058-lote-do-painel-por-conta-e-achados-de-spec.md)) |
 | `POST /admin/config` | Patch parcial: `{"models": {"gpt-5-sim": {"errors": {"rate": 30}}}}` aplica na hora, sem reiniciar |
 | `POST /admin/reset` | Zera contadores de rate limit e métricas |
-| `GET /admin/stats` | JSON com os mesmos números das métricas, por chave e modelo; percentis estimados dos baldes (ver "Baldes e percentis") |
+| `GET /admin/stats` | JSON com os mesmos números das métricas, por chave e modelo; percentis estimados dos baldes (ver "Baldes e percentis"); `by_key` lista só as entidades do tipo `key` do store, até 10 000 (as mais recentes), e `by_key_truncated: true` sinaliza que pode estar incompleto (mais de 10 000 chaves, varredura do `valkey` no teto de 10 páginas de `idx:ent`, ou falha de leitura do store, que vai ao log em `warn` sem mudar o 200; auditoria de 2026-11-12, relatório 483) |
 | `GET/POST/DELETE /admin/scenarios` | Lista, carrega (corpo YAML) e remove cenários |
 | `POST /admin/chaos` | Liga um evento pontual: `{"type": "overloaded", "duration": "30s", "models": ["*"]}` |
 | `GET /admin/requests?last=100` | Últimas N requisições com decisões tomadas (modo `debug`) |

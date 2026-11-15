@@ -902,6 +902,36 @@ func (m *Memory) Get(_ context.Context, e Entity) (EntityState, error) {
 	return r.view(now), nil
 }
 
+// ListKind implements KindLister: the kind is filtered before sorting and
+// cutting, so newer entities of other kinds never push it out.
+func (m *Memory) ListKind(_ context.Context, kind EntityKind, limit int) ([]EntityState, bool, error) {
+	limit = kindLimit(limit)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	var out []EntityState
+	for e, r := range m.ents {
+		if e.Kind != kind {
+			continue
+		}
+		r.dropExpiredBlock(now)
+		out = append(out, r.view(now))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Since.After(out[j].Since) })
+	if len(out) > limit {
+		return out[:limit], false, nil
+	}
+	return out, true, nil
+}
+
+// kindLimit is the ListKind limit: 1000 when <= 0, at most 10000.
+func kindLimit(limit int) int {
+	if limit <= 0 {
+		return 1000
+	}
+	return min(limit, 10000)
+}
+
 func (m *Memory) List(_ context.Context, status Status, limit int) ([]EntityState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

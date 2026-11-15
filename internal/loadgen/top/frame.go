@@ -30,6 +30,8 @@ type Frame struct {
 	UptimeS float64 `json:"-"` // largest uptime among them
 	Sort    string  `json:"-"` // order of ByModel
 	Rows    int     `json:"-"` // rows per table on output (≤ 0 = all)
+	// KeysTruncated: some instance flagged by_key_truncated (text only).
+	KeysTruncated bool `json:"-"`
 }
 
 // Instance is one --admin in the frame.
@@ -130,6 +132,7 @@ func build(last map[string]point, res []result, at time.Time, cfg Config) *Frame
 		f.Instances = append(f.Instances, in)
 		stores[st.Store] = true
 		f.UptimeS = math.Max(f.UptimeS, st.UptimeS)
+		f.KeysTruncated = f.KeysTruncated || st.ByKeyTruncated
 
 		prev, has := last[r.admin]
 		dt := at.Sub(prev.at).Seconds()
@@ -402,6 +405,9 @@ func Render(f *Frame, width int, footer string) string {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%.4f\n", k.Key, k.Status, fmtRate(k.RPS), k.Requests, k.SpendUSD)
 	}
 	_ = tw.Flush()
+	if f.KeysTruncated {
+		b.WriteString("warning: keys may be missing (by_key_truncated in /admin/stats)\n")
+	}
 	for _, in := range f.Instances {
 		if !in.OK {
 			fmt.Fprintf(&b, "unavailable: %s: %s\n", in.Admin, in.Error)

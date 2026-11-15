@@ -473,6 +473,15 @@ type CreditAdder interface {
 	AddCredits(ctx context.Context, e Entity, usd float64) (EntityState, error)
 }
 
+// KindLister is implemented by stores that list the entities of one kind
+// (GET /admin/stats by_key, report 483): like List with no status filter,
+// newest first, but the kind is filtered before the limit (limit <= 0 =
+// 1000, at most 10000). complete is false when entities of that kind may
+// have been left out (the limit or the store's scan cap was reached).
+type KindLister interface {
+	ListKind(ctx context.Context, kind EntityKind, limit int) (ents []EntityState, complete bool, err error)
+}
+
 // TierSwapper is implemented by stores that can assign a tier with
 // compare-and-swap (automatic promotion, ADR 0051): the ent:<tipo>:<id>
 // field of the cluster policies becomes tier only if it still holds expected

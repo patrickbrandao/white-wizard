@@ -334,6 +334,15 @@ func (f *Fallback) List(ctx context.Context, status Status, limit int) ([]Entity
 	return v.List(ctx, status, limit)
 }
 
+// ListKind implements KindLister.
+func (f *Fallback) ListKind(ctx context.Context, kind EntityKind, limit int) ([]EntityState, bool, error) {
+	v, err := f.admin()
+	if err != nil {
+		return nil, false, err
+	}
+	return v.ListKind(ctx, kind, limit)
+}
+
 // SetCredits implements Store.
 func (f *Fallback) SetCredits(ctx context.Context, e Entity, usd float64) error {
 	v, err := f.admin()

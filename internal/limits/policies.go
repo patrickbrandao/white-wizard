@@ -76,6 +76,9 @@ var (
 	_ Escalator      = (*Memory)(nil)
 	_ Escalator      = (*Valkey)(nil)
 	_ Escalator      = (*Fallback)(nil)
+	_ KindLister     = (*Memory)(nil)
+	_ KindLister     = (*Valkey)(nil)
+	_ KindLister     = (*Fallback)(nil)
 )
 
 // policyField is the cfg:policies field of an entity override.

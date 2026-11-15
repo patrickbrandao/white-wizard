@@ -586,6 +586,58 @@ func TestValkeyListRepairsIndex(t *testing.T) {
 	}
 }
 
+// TestValkeyListKindScanCap (report 483): ListKind reads at most 10 pages of
+// limit members of idx:ent; when they end before the index does, the keys
+// further down may be missing and complete is false.
+func TestValkeyListKindScanCap(t *testing.T) {
+	s := newValkeyStore(t)
+	ctx := context.Background()
+	c := s.Client()
+	args := []string{"0", "key:old"}
+	for i := range 12 {
+		args = append(args, strconv.Itoa(1000+i), fmt.Sprintf("ip:10.0.0.%d", i))
+	}
+	if err := c.Do(ctx, c.B().Arbitrary("ZADD").Keys("wwz:idx:ent").Args(args...).Build()).Error(); err != nil {
+		t.Fatal(err)
+	}
+	got, complete, err := s.ListKind(ctx, limits.KindKey, 1)
+	if err != nil || len(got) != 0 || complete {
+		t.Fatalf("ListKind(key, 1) past the scan cap = %+v complete=%v %v, want none and incomplete", got, complete, err)
+	}
+}
+
+// TestValkeyListKindFull: once limit entities of the kind are read, the
+// scan goes on only to learn whether more exist (complete false), in the
+// same page or in a later one.
+func TestValkeyListKindFull(t *testing.T) {
+	s := newValkeyStore(t)
+	ctx := context.Background()
+	c := s.Client()
+	ents := []limits.Entity{{Kind: limits.KindKey, ID: "a"}, {Kind: limits.KindIP, ID: "x"}, {Kind: limits.KindKey, ID: "b"}, {Kind: limits.KindKey, ID: "c"}}
+	args := []string{}
+	for i, e := range ents {
+		if err := s.Finish(ctx, limits.FinishRequest{Subjects: []limits.Subject{{Entity: e, Limits: config.Limits{TPM: 1000}}}, Now: time.Now(), Status: 200}); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, strconv.Itoa(40-10*i), string(e.Kind)+":"+e.ID)
+	}
+	// Newest first: a, x, b, c.
+	if err := c.Do(ctx, c.B().Arbitrary("ZADD").Keys("wwz:idx:ent").Args(args...).Build()).Error(); err != nil {
+		t.Fatal(err)
+	}
+	// limit 2, pages [a x] [b c]: c is one more key in the page that fills.
+	if got, complete, err := s.ListKind(ctx, limits.KindKey, 2); err != nil || len(got) != 2 || complete {
+		t.Fatalf("ListKind(key, 2) = %+v complete=%v %v", got, complete, err)
+	}
+	// limit 1, pages [a] [x] [b]: x holds no key, b shows there are more.
+	if got, complete, err := s.ListKind(ctx, limits.KindKey, 1); err != nil || len(got) != 1 || got[0].Entity.ID != "a" || complete {
+		t.Fatalf("ListKind(key, 1) = %+v complete=%v %v", got, complete, err)
+	}
+	if got, complete, err := s.ListKind(ctx, limits.KindKey, 3); err != nil || len(got) != 3 || !complete {
+		t.Fatalf("ListKind(key, 3) = %+v complete=%v %v", got, complete, err)
+	}
+}
+
 // local_first: two instances share an rpm limit through sync_local.
 func TestValkeyLocalFirstSync(t *testing.T) {
 	tw := func(id string) valkeyTweak {

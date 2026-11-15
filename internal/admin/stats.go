@@ -3,6 +3,7 @@ package admin
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"math"
 	"net/http"
 	"sort"
@@ -160,6 +161,9 @@ type Stats struct {
 	Totals  StatsTotals  `json:"totals"`
 	ByModel []ModelStats `json:"by_model"`
 	ByKey   []KeyStats   `json:"by_key,omitempty"`
+	// ByKeyTruncated: by_key may miss keys (more than maxStatsKeys keys, the
+	// store's scan cap, or the store read failed; report 483).
+	ByKeyTruncated bool `json:"by_key_truncated,omitempty"`
 }
 
 // StatsTotals aggregates every series.
@@ -379,16 +383,16 @@ func (s *Server) getStats(w http.ResponseWriter, r *http.Request) {
 	if s.eng.Store != nil {
 		st.Store = s.eng.Store.Kind()
 		ctx, cancel := storeCtx(r)
-		ents, err := s.eng.Store.List(ctx, "", 10000)
+		ents, complete, err := listKeys(ctx, s.eng.Store)
 		cancel()
-		if err == nil {
-			for _, e := range ents {
-				if e.Entity.Kind == limits.KindKey {
-					st.ByKey = append(st.ByKey, KeyStats{Key: e.Entity.ID, Status: e.Status, Requests: e.Requests, SpendUSD: e.SpendUSD})
-				}
-			}
-			sort.Slice(st.ByKey, func(i, j int) bool { return st.ByKey[i].Key < st.ByKey[j].Key })
+		if err != nil {
+			s.log.Warn("admin: stats: listing the keys of the store failed", "err", err)
 		}
+		st.ByKeyTruncated = !complete
+		for _, e := range ents {
+			st.ByKey = append(st.ByKey, KeyStats{Key: e.Entity.ID, Status: e.Status, Requests: e.Requests, SpendUSD: e.SpendUSD})
+		}
+		sort.Slice(st.ByKey, func(i, j int) bool { return st.ByKey[i].Key < st.ByKey[j].Key })
 	}
 	writeJSON(w, http.StatusOK, st)
 }
@@ -467,4 +471,33 @@ func (s *Server) postReset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, ResetResult{Reset: scope, ResetAt: now})
+}
+
+// maxStatsKeys caps by_key of GET /admin/stats.
+const maxStatsKeys = 10000
+
+// listKeys reads the key entities for by_key: only keys when the store
+// implements limits.KindLister, so newer entities of other kinds (ips,
+// users, sessions) never push them out (report 483); otherwise the newest
+// maxStatsKeys entities of every kind, filtered, and complete only when the
+// store had fewer. On error it returns no entity and complete false.
+func listKeys(ctx context.Context, st limits.Store) ([]limits.EntityState, bool, error) {
+	if kl, ok := st.(limits.KindLister); ok {
+		ents, complete, err := kl.ListKind(ctx, limits.KindKey, maxStatsKeys)
+		if err != nil {
+			return nil, false, err
+		}
+		return ents, complete, nil
+	}
+	ents, err := st.List(ctx, "", maxStatsKeys)
+	if err != nil {
+		return nil, false, err
+	}
+	keys := ents[:0:0]
+	for _, e := range ents {
+		if e.Entity.Kind == limits.KindKey {
+			keys = append(keys, e)
+		}
+	}
+	return keys, len(ents) < maxStatsKeys, nil
 }

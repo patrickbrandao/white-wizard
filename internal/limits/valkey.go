@@ -1304,6 +1304,22 @@ func quota5h(b map[string]string, now time.Time) (float64, time.Time) {
 // List implements Store: pages of the index sorted by since (newest first),
 // dropping stale index members.
 func (v *Valkey) List(ctx context.Context, status Status, limit int) ([]EntityState, error) {
+	out, _, err := v.list(ctx, status, "", limit)
+	return out, err
+}
+
+// ListKind implements KindLister: the same pages of idx:ent, skipping the
+// members of other kinds before reading them (the member carries the kind).
+// The scan stops after 10 pages of limit members, as List does; complete is
+// false when it stopped before the end of the index or with more matches
+// than limit.
+func (v *Valkey) ListKind(ctx context.Context, kind EntityKind, limit int) ([]EntityState, bool, error) {
+	return v.list(ctx, "", kind, kindLimit(limit))
+}
+
+// list pages the index of status (idx:ent when "" or active), keeping the
+// entities of kind ("" = every kind).
+func (v *Valkey) list(ctx context.Context, status Status, kind EntityKind, limit int) ([]EntityState, bool, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
@@ -1316,14 +1332,38 @@ func (v *Valkey) List(ctx context.Context, status Status, limit int) ([]EntitySt
 	defer cancel()
 	now := time.Now()
 	var out []EntityState
+	ended, over := false, false
 	for page := range 10 {
 		start := int64(page * limit)
 		members, err := v.c.Do(cctx, v.c.B().Arbitrary("ZREVRANGE").Keys(idx).Args(itoa(start), itoa(start+int64(limit)-1)).Build()).AsStrSlice()
 		if err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if len(members) < limit {
+			ended = true
+		}
+		if kind != "" {
+			kept := members[:0:0]
+			for _, m := range members {
+				if parseMember(m).Kind == kind {
+					kept = append(kept, m)
+				}
+			}
+			members = kept
+			if len(out) >= limit {
+				// Full: only find out whether more of that kind exist.
+				over = len(members) > 0
+				if over || ended {
+					break
+				}
+				continue
+			}
 		}
 		if len(members) == 0 {
-			break
+			if ended {
+				break
+			}
+			continue
 		}
 		calls := make([]call, 0, 2*len(members))
 		for _, m := range members {
@@ -1335,7 +1375,7 @@ func (v *Valkey) List(ctx context.Context, status Status, limit int) ([]EntitySt
 			e := parseMember(m)
 			st, h, err := parseGet(e, res[2*i], res[2*i+1], now)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if len(h) == 0 {
 				stale = append(stale, m)
@@ -1347,18 +1387,20 @@ func (v *Valkey) List(ctx context.Context, status Status, limit int) ([]EntitySt
 			if status == "" || st.Status == status {
 				if len(out) < limit {
 					out = append(out, st)
+				} else {
+					over = true
 				}
 			}
 		}
 		if len(stale) > 0 {
 			_ = v.c.Do(cctx, v.c.B().Arbitrary("ZREM").Keys(idx).Args(stale...).Build()).Error()
 		}
-		if len(out) >= limit || len(members) < limit {
+		if ended || (len(out) >= limit && (kind == "" || over)) {
 			break
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Since.After(out[j].Since) })
-	return out, nil
+	return out, ended && !over, nil
 }
 
 // markHeld reports whether h still holds the mark its status index is for.

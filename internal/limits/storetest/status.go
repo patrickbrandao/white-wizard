@@ -32,6 +32,7 @@ func statusCases() []testCase {
 		{"Strikes", testStrikes},
 		{"StrikeTTL", testStrikeTTL},
 		{"ListByStatusWithLimit", testList},
+		{"ListKindBeforeLimit", testListKind},
 	}
 }
 
@@ -664,4 +665,62 @@ func jsonValue(t T, v any) any {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// testListKind (report 483): ListKind filters the kind before the limit, so
+// newer entities of other kinds never push the keys out, and complete says
+// whether the limit cut some of them.
+func testListKind(t T, s limits.Store) {
+	kl, ok := s.(limits.KindLister)
+	if !ok {
+		t.Skip("store does not implement limits.KindLister")
+	}
+	ctx := context.Background()
+	now := baseTime()
+	// tpm makes every store write the entity in Finish (local_first skips
+	// entities without it).
+	lim := config.Limits{TPM: 100000}
+	for i := range 3 {
+		e := limits.Entity{Kind: limits.KindKey, ID: fmt.Sprintf("lk-%d", i)}
+		finish(t, s, limits.FinishRequest{Subjects: subs(sub(e, lim)), Now: now, Status: 200})
+	}
+	// Index scores use the wall clock in Valkey: the ips must be newer.
+	time.Sleep(5 * time.Millisecond)
+	for i := range 6 {
+		e := limits.Entity{Kind: limits.KindIP, ID: fmt.Sprintf("10.9.0.%d", i)}
+		finish(t, s, limits.FinishRequest{Subjects: subs(sub(e, lim)), Now: now.Add(time.Minute), Status: 200})
+	}
+	if got := list(t, s, "", 3); len(got) != 3 || got[0].Entity.Kind != limits.KindIP {
+		t.Fatalf("List(all, 3) = %+v, want 3 newer ips", got)
+	}
+	keys, complete, err := kl.ListKind(ctx, limits.KindKey, 3)
+	must(t, err)
+	if len(keys) != 3 || !complete {
+		t.Fatalf("ListKind(key, 3) = %d complete=%v, want 3 complete", len(keys), complete)
+	}
+	seen := map[string]bool{}
+	for _, st := range keys {
+		if st.Entity.Kind != limits.KindKey || st.Status != limits.StatusActive {
+			t.Fatalf("ListKind(key) item: %+v", st)
+		}
+		seen[st.Entity.ID] = true
+	}
+	if !seen["lk-0"] || !seen["lk-1"] || !seen["lk-2"] {
+		t.Fatalf("ListKind(key) ids: %v", seen)
+	}
+	keys, complete, err = kl.ListKind(ctx, limits.KindKey, 2)
+	must(t, err)
+	if len(keys) != 2 || complete {
+		t.Fatalf("ListKind(key, 2) = %d complete=%v, want 2 incomplete", len(keys), complete)
+	}
+	ips, complete, err := kl.ListKind(ctx, limits.KindIP, 0)
+	must(t, err)
+	if len(ips) != 6 || !complete {
+		t.Fatalf("ListKind(ip, 0) = %d complete=%v, want 6 complete", len(ips), complete)
+	}
+	none, complete, err := kl.ListKind(ctx, limits.KindUser, 5)
+	must(t, err)
+	if len(none) != 0 || !complete {
+		t.Fatalf("ListKind(user) = %+v complete=%v, want none complete", none, complete)
+	}
 }

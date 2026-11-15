@@ -175,6 +175,9 @@ func TestFakeReads(t *testing.T) {
 	if _, err := v.List(ctx, limits.StatusBanned, 10); err == nil {
 		t.Fatal("entity read error inside List must surface")
 	}
+	if _, _, err := v.ListKind(ctx, limits.KindKey, 10); err == nil {
+		t.Fatal("entity read error inside ListKind must surface")
+	}
 	_ = srv
 
 	// Float-looking numbers in the hash are truncated.

@@ -1,26 +1,30 @@
 # latencia-intermitente
 
-Picos de latência periódicos: 3 s lentos a cada 10 s. Serve para testar timeout,
-hedging, circuit breaker e reação do roteador a um provedor que "engasga" de
-tempos em tempos.
+Picos de latência intermitentes por **cauda pesada**: a maioria das chamadas
+responde rápido e uma fração pequena demora segundos, sorteada sem período fixo,
+como um provedor real com cauda lenta. Serve para testar timeout, hedging,
+retentativa e a reação do roteador a um provedor que às vezes "engasga".
 
 ## O que demonstra
 
-O perfil de latência (spec [008](../../specs/008-latencia.md)) descreve o tempo de
-cada etapa, mas não varia no tempo. O gatilho periódico do wwz é o `burst` do
-perfil de erros (spec [009](../../specs/009-erros-e-caos.md)):
-`burst: {every: 10s, duration: 3s, rate: 100}` troca a taxa de falha por 100%
-durante os primeiros 3 s de cada ciclo de 10 s (a fase conta desde a subida do
-processo). O tipo sorteado na janela é `gateway_timeout` com `timeout_delay: 1s`:
+A [ADR 0056](../../specs/decisions/0056-latencia-intermitente-como-cauda-pesada.md)
+e a spec [019](../../specs/019-exemplos-e-producao.md) definem o exemplo como
+cauda pesada, com o mesmo perfil da porta 8002 da produção. O perfil de latência
+(spec [008](../../specs/008-latencia.md)) sorteia cada etapa de uma lognormal
+parametrizada pela mediana e pelo p99:
 
-- **Fora da janela (7 s de cada 10):** resposta 200 com TTFT ~30 ms (normal, desvio 9 ms).
-- **Na janela (3 s de cada 10):** a chamada fica 1 s pendurada e termina em 504.
+- `ttft`: mediana 300 ms, p99 8 s (teto `max_value: 20s`);
+- `itl`: mediana 15 ms, p99 400 ms por token (teto `max_value: 2s`).
 
-Ou seja, o "pico" é uma chamada lenta que falha (um provedor que trava e estoura o
-timeout do gateway), não uma resposta lenta bem-sucedida: o wwz não tem hoje um
-pico de latência periódico com sucesso (ver o relatório da task 204).
-`slow_headers` também funciona com `burst`, e o atraso dele vem de
-`errors.slow_headers_delay` (padrão 15 s).
+Os tetos só cortam o extremo da cauda (menos de 0,2 % das chamadas), para o smoke
+terminar em tempo previsível. Com `errors: none`, toda resposta é 200: o pico é
+uma resposta lenta bem-sucedida, não uma falha. Com `server.seed: 20241`, a
+mesma chamada (mesmo corpo) sorteia sempre a mesma latência; corpos diferentes
+sorteiam latências diferentes.
+
+Pico com período fixo fica fora do MVP (ADR 0056): para uma janela periódica de
+degradação, use `errors.burst` (falhas, spec [009](../../specs/009-erros-e-caos.md))
+ou um cenário com passos de `latency` (spec [011](../../specs/011-cenarios.md)).
 
 ## Como subir
 
@@ -28,7 +32,8 @@ pico de latência periódico com sucesso (ver o relatório da task 204).
 make image
 cd examples/latencia-intermitente
 EX_PORT=18103 docker compose up -d --wait
-# uma chamada por 0,2 s, mostrando o tempo total: 1 s aparece em blocos de ~3 s a cada 10 s
+# uma chamada por 0,2 s, mostrando o tempo total: a maioria abaixo de 1 s e,
+# de vez em quando, uma de vários segundos, sem padrão fixo
 for i in $(seq 1 100); do
   curl -s -o /dev/null -w '%{time_total} %{http_code}\n' -H 'Authorization: Bearer wwz-key-demo' \
     -H 'Content-Type: application/json' \
@@ -38,16 +43,18 @@ done
 docker compose down -v
 ```
 
-Chave: `wwz-key-demo`; modelo `gpt-4o-mini`. Para outro ritmo, mude `every`,
-`duration` e `timeout_delay` em `config.yaml`.
+Chave: `wwz-key-demo`; modelo `gpt-4o-mini`. Para outra cauda, mude `median` e
+`p99` de `ttft` e `itl` em `config.yaml`.
 
 ## Smoke
 
 `./smoke.sh` (ou `make example NAME=latencia-intermitente`, ~1 min):
 
-- 300 chamadas a ~10/s em segundo plano (uma chamada lenta não atrasa as seguintes).
-- razão p95/p50 do tempo total >= 5 (esperado ~20: p50 ~ 50 ms, p95 ~ 1 s);
-- lentas (>= 0,8 s) ~30% e rápidas (< 0,4 s) ~70% do total, nenhuma intermediária,
-  e toda rápida responde 200;
-- janelas lentas alternadas com rápidas: o espaço entre inícios de janelas
-  consecutivas é de 10 s +- 2 s e o número de janelas bate com a duração da amostra.
+- 200 chamadas a ~10/s em segundo plano (uma chamada lenta não atrasa as
+  seguintes), todas com resposta 200;
+- p50 do tempo total entre 100 ms e 1,5 s (esperado ~0,3-0,6 s);
+- p99 acima de 2 s (esperado ~9 s) e razão p99/p50 >= 3 (esperado ~15-25).
+
+Os limites foram calibrados amostrando o mesmo perfil (20 000 amostras de 200
+chamadas): no pior caso, p50 de 0,82 s, p99 de 2,9 s e razão 5,2; a folga cobre
+a rede e o container. O smoke não confere período, porque não há.

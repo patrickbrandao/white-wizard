@@ -439,7 +439,7 @@ func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) 
 		if r.finishErrKind != "" && r.finishErrKind != "client_gone" {
 			// The client consumed (part of) a stream: a re-send right after
 			// counts in the resilience report (I15).
-			e.Resilience.Observe(r.testID, req, 200, nil)
+			e.observe(r.cfg, r.testID, req, 200, nil)
 			// A stream cut by a fault, a timeline error or cut_after_tokens
 			// still goes to /admin/requests, with mid_stream when a chaos
 			// fault cut it (task 105).
@@ -468,7 +468,7 @@ func (e *Engine) stream(ctx context.Context, r *request, w core.ResponseWriter) 
 	e.count(drv, r.modelLabel(), r.endpoint(), 200)
 	e.M.E2E.Observe(time.Since(r.t0).Seconds(), drv.Name(), r.modelLabel())
 	e.record(r)
-	e.Resilience.Observe(r.testID, req, 200, nil)
+	e.observe(r.cfg, r.testID, req, 200, nil)
 	e.logReq(r, 200, nil)
 }
 
@@ -676,6 +676,6 @@ func (e *Engine) nonStream(ctx context.Context, r *request, w core.ResponseWrite
 	e.count(drv, r.modelLabel(), r.endpoint(), 200)
 	e.M.E2E.Observe(time.Since(r.t0).Seconds(), drv.Name(), r.modelLabel())
 	e.record(r)
-	e.Resilience.Observe(r.testID, req, 200, nil)
+	e.observe(r.cfg, r.testID, req, 200, nil)
 	e.logReq(r, 200, nil)
 }

@@ -1,13 +1,14 @@
 package engine
 
 import (
+	"container/list"
 	"hash/fnv"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/patrickbrandao/white-wizard/internal/core"
+	"github.com/patrickbrandao/white-wizard/internal/limits"
 )
 
 // Record is one served request kept for /admin/requests.
@@ -93,11 +94,17 @@ func (r *Recorder) Clear() {
 	r.mu.Unlock()
 }
 
+// MaxResilienceTests is the number of test ids the resilience tracker
+// keeps; a new id past it evicts the least recently observed one (spec 017
+// I15).
+const MaxResilienceTests = 10000
+
 // Resilience scores client retry behaviour per test id: whether 429/503
 // were retried, whether Retry-After was honoured, and the backoff shape.
 type Resilience struct {
 	mu    sync.Mutex
-	tests map[string]*TestReport
+	tests map[string]*list.Element // test id -> element holding *TestReport
+	lru   *list.List               // front = most recently observed
 }
 
 // TestReport is the per-test resilience summary.
@@ -126,29 +133,44 @@ type TestReport struct {
 }
 
 // NewResilience creates the tracker.
-func NewResilience() *Resilience { return &Resilience{tests: map[string]*TestReport{}} }
+func NewResilience() *Resilience {
+	return &Resilience{tests: map[string]*list.Element{}, lru: list.New()}
+}
 
-// Observe records one response for a test id.
+// Observe records one response for a test id. An id longer than
+// limits.MaxEntityID bytes is kept as limits.CapEntityID of it; past
+// MaxResilienceTests ids the least recently observed one is evicted.
 func (rs *Resilience) Observe(testID string, req *core.Request, status int, er *core.Error) {
 	if testID == "" || rs == nil {
 		return
 	}
-	now := time.Now()
+	testID = limits.CapEntityID(testID)
+	var fp uint64
+	if req != nil {
+		fp = requestFingerprint(req) // outside the lock: it hashes the whole body
+	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	t := rs.tests[testID]
-	if t == nil {
-		if len(rs.tests) >= 10000 {
-			return
+	// The clock is read under the lock so the LRU order is the order of Last.
+	now := time.Now()
+	var t *TestReport
+	if el := rs.tests[testID]; el != nil {
+		t = el.Value.(*TestReport)
+		rs.lru.MoveToFront(el)
+	} else {
+		if len(rs.tests) >= MaxResilienceTests {
+			if old := rs.lru.Back(); old != nil {
+				rs.lru.Remove(old)
+				delete(rs.tests, old.Value.(*TestReport).TestID)
+			}
 		}
 		t = &TestReport{TestID: testID, Statuses: map[int]int{}, First: now}
-		rs.tests[testID] = t
+		rs.tests[testID] = rs.lru.PushFront(t)
 	}
 	t.Requests++
 	t.Last = now
 	t.Statuses[status]++
 	if req != nil {
-		fp := requestFingerprint(req)
 		if t.lastStreamFP != 0 && fp == t.lastStreamFP {
 			t.ResentAfterStream++
 		}
@@ -209,36 +231,39 @@ func requestFingerprint(req *core.Request) uint64 {
 
 // Report returns the test report (nil when unknown).
 func (rs *Resilience) Report(testID string) *TestReport {
+	testID = limits.CapEntityID(testID)
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	t := rs.tests[testID]
-	if t == nil {
+	el := rs.tests[testID]
+	if el == nil {
 		return nil
 	}
+	return copyReport(el.Value.(*TestReport))
+}
+
+// copyReport deep-copies t; the caller holds rs.mu.
+func copyReport(t *TestReport) *TestReport {
 	cp := *t
 	cp.Intervals = append([]float64(nil), t.Intervals...)
-	cp.Statuses = map[int]int{}
+	cp.Statuses = make(map[int]int, len(t.Statuses))
 	for k, v := range t.Statuses {
 		cp.Statuses[k] = v
 	}
 	return &cp
 }
 
-// List returns all reports, most recent first.
+// List returns up to limit reports (all when limit <= 0), most recent
+// first, copied under the lock.
 func (rs *Resilience) List(limit int) []*TestReport {
 	rs.mu.Lock()
-	out := make([]*TestReport, 0, len(rs.tests))
-	for id := range rs.tests {
-		out = append(out, rs.tests[id])
+	defer rs.mu.Unlock()
+	n := rs.lru.Len()
+	if limit > 0 && n > limit {
+		n = limit
 	}
-	rs.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	res := make([]*TestReport, 0, len(out))
-	for _, t := range out {
-		res = append(res, rs.Report(t.TestID))
+	res := make([]*TestReport, 0, n)
+	for el := rs.lru.Front(); el != nil && len(res) < n; el = el.Next() {
+		res = append(res, copyReport(el.Value.(*TestReport)))
 	}
 	return res
 }
@@ -246,6 +271,7 @@ func (rs *Resilience) List(limit int) []*TestReport {
 // Reset drops all reports.
 func (rs *Resilience) Reset() {
 	rs.mu.Lock()
-	rs.tests = map[string]*TestReport{}
+	rs.tests = map[string]*list.Element{}
+	rs.lru = list.New()
 	rs.mu.Unlock()
 }

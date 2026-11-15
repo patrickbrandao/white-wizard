@@ -90,13 +90,13 @@ func TestCoverageResilienceEdges(t *testing.T) {
 	if rs.Report("none") != nil {
 		t.Fatal("unknown report")
 	}
-	// Past 10000 tests a new id is dropped.
-	for i := 0; i < 10000; i++ {
-		rs.tests[string(rune('a'))+time.Duration(i).String()] = &TestReport{}
+	// Past MaxResilienceTests tests a new id evicts the least recent one.
+	for i := 0; i < MaxResilienceTests; i++ {
+		rs.Observe("a"+time.Duration(i).String(), nil, 200, nil)
 	}
 	rs.Observe("overflow", nil, 200, nil)
-	if rs.Report("overflow") != nil {
-		t.Fatal("tracker is capped")
+	if rs.Report("overflow") == nil || rs.Report("a0s") != nil || rs.Report("a1ns") == nil || len(rs.tests) != MaxResilienceTests {
+		t.Fatal("tracker evicts the least recent test")
 	}
 	rs.Reset()
 

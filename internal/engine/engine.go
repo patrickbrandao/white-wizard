@@ -1592,8 +1592,17 @@ func (e *Engine) failNoFinish(r *request, w core.ResponseWriter, er *core.Error)
 	e.count(r.in.Driver, r.modelLabel(), r.endpoint(), status)
 	e.M.E2E.Observe(time.Since(r.t0).Seconds(), r.in.Driver.Name(), r.modelLabel())
 	e.record(r)
-	e.Resilience.Observe(r.testID, r.req, status, er)
+	e.observe(r.cfg, r.testID, r.req, status, er)
 	e.logReq(r, status, er)
+}
+
+// observe feeds the resilience report (spec 017 I15) unless
+// resilience.track is false.
+func (e *Engine) observe(cfg *config.Config, testID string, req *core.Request, status int, er *core.Error) {
+	if cfg != nil && !cfg.Resilience.Tracking() {
+		return
+	}
+	e.Resilience.Observe(testID, req, status, er)
 }
 
 func (e *Engine) addDiagHeaders(r *request, er *core.Error) {
@@ -1977,11 +1986,12 @@ func (e *Engine) refuseForged(ctx context.Context, in Input, w core.ResponseWrit
 	e.count(drv, "", endpoint, status)
 	e.M.ClientVerificationFailures.Inc(drv.Name(), reason)
 	ms := time.Since(t0).Milliseconds()
-	testID := in.Headers.Get(strings.ToLower(e.Config().Chaos.ScopeHeader))
+	cfg := e.Config()
+	testID := in.Headers.Get(strings.ToLower(cfg.Chaos.ScopeHeader))
 	if e.Recorder != nil {
 		e.Recorder.Add(Record{Time: t0, RequestID: req.RequestID, Driver: drv.Name(), Endpoint: endpoint, Status: status, DurationMS: ms, IP: in.ClientIP, TestID: testID, Error: string(er.Kind)})
 	}
-	e.Resilience.Observe(testID, req, status, er)
+	e.observe(cfg, testID, req, status, er)
 	if e.Log != nil && e.Log.Enabled(ctx, slog.LevelInfo) {
 		if len(detail) > maxVerificationDetail {
 			detail = strings.ToValidUTF8(detail[:maxVerificationDetail], "")

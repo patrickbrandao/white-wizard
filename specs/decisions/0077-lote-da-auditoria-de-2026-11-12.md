@@ -53,6 +53,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 20. **`wwz-drift` não segue redirecionamentos e `--budget-usd 0` não gasta (relatório 505 da auditoria de 2026-11-15).** O `wwz-drift` (`check` e `record`) não segue redirecionamentos, nem com `Client` injetado na API, e compara um 3xx pelo status. `--budget-usd 0` significa não gastar nada; na API, `BudgetUSD` zero continua sendo o padrão de 20 e "não gastar" é `Options.NoSpend`. `NaN`, `Inf` e negativo são uso inválido. O custo da sonda `responses_stream` vem do `usage` do stream.
 21. **Unidade de `x-wwz-tool-prob` (relatório 500 da auditoria de 2026-11-15; decisão do humano em 2026-11-15).** O header `x-wwz-tool-prob` é fração quando o valor está em (0, 1] e porcentagem quando passa de 1; `0` desliga. O servidor não muda. A flag `--tool-prob` do `wwz-load` é porcentagem (0–100) e é convertida para fração antes do envio.
 22. **Prazo das chamadas ao `wwz-tools` e segundo sinal no `wwz-load` (relatório 508 da auditoria de 2026-11-15).** O teto de uma chamada ao `--tools-url` é `--timeout` + 5 s; a margem dá ao `wwz-tools` tempo de devolver o próprio 504. O primeiro sinal interrompe com relatório parcial; o segundo `SIGINT`/`SIGTERM` encerra o processo na hora, sem relatório, em todos os subcomandos.
+23. **Tabela de resiliência com expulsão do mais antigo (relatório 490 da auditoria de 2026-11-15).** O rastreador de resiliência (I15) guarda até 10 000 ids de teste por instância. Um id novo com a tabela cheia expulsa o observado há mais tempo (LRU por `last`, O(1) por requisição). Um id acima de 200 bytes é guardado como `limits.CapEntityID` dele. Com `resilience.track: false` nada é gravado; a listagem copia os relatórios sob o lock.
 
 ## Consequências
 - Item 1: um schema estrito com erro abaixo do 32º nível é aceito pelo wwz; se o real recusa schemas tão fundos, é uma divergência conhecida, registrada na spec 006 ("Não conferidos no real", OpenAI). Specs 004, 006 e 014 atualizadas.
@@ -77,6 +78,7 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 20: um provedor que passe a redirecionar aparece como drift em vez de ser seguido, sem levar a chave real a outro destino; um `--budget-usd 0` acidental pula todos os provedores em vez de gastar até US$ 20. Spec 017 e `docs/wwz-drift.md` atualizados.
 - Item 21: `1` no header significa 100 %; quem manda o header direto mantém o comportamento; `wwz-load agents --tool-prob 1` passa a dar 1 %. Specs 015 e 017, `docs/uso.md` e `docs/wwz-load.md` atualizados.
 - Item 22: uma ferramenta simulada com latência maior que `--timeout` + 5 s passa a falhar a sessão como `tools_unavailable`. Spec 015 e `docs/wwz-load.md` atualizados.
+- Item 23: encher a tabela com ids forjados, sem credencial, só tira os testes mais antigos: testes legítimos novos sempre aparecem. Não há TTL. Spec 017 (I15) atualizada.
 
 ## Gatilhos de revisão
 - Item 1: gravar no real (`testdata/real/openai/validation/`) o limite de aninhamento de um schema `strict: true` e o status, o `code` e o texto do erro; com a fixture, rever o teto e o que o wwz responde além dele.
@@ -101,3 +103,4 @@ Cada correção que precisou tomar uma decisão ainda não coberta por spec ou A
 - Item 20: um provedor real redirecionar de forma legítima, por exemplo numa mudança de domínio da API.
 - Item 21: algum cliente precisar pelo header de uma probabilidade entre 0 e 1 %, ou a decisão de tratar o header sempre como porcentagem.
 - Item 22: cenários com latência de ferramenta longa de propósito, ou pedido de uma flag `--tools-timeout` própria.
+- Item 23: pedido de TTL, ou de um teto configurável ou compartilhado entre instâncias.

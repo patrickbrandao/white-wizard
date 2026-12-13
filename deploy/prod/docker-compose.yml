@@ -2,7 +2,8 @@
 # como projeto compose `wwz`. SEM segredos: tudo vem do .env gerado no servidor
 # (`scripts/prod-deploy.sh credentials`) e de images.env (tags das imagens).
 # Hosts HTTPS sem padrão (ADR 0076): WWZ_HOST_INFERENCIA, WWZ_HOST_ADMIN,
-# WWZ_HOST_PANEL e WWZ_HOST_GRAFANA vêm de autor/prod.env, fora do git, e o
+# WWZ_HOST_PANEL, WWZ_HOST_GRAFANA e um por instância (WWZ_HOST_OPENAI_PERFEITO,
+# _FALHAS, _LATENCIA, _INDISPONIBILIDADE, _ANTHROPIC, _OPENROUTER, _OPENCODE) vêm de autor/prod.env, fora do git, e o
 # prod-deploy.sh os grava no .env do servidor (credentials e up).
 #
 #   docker compose -p wwz --env-file .env --env-file images.env --env-file run/revisions.env up -d --wait
@@ -55,6 +56,15 @@ services:
     container_name: wwz-openai-perfeito
     networks:
       internal: {ipv4_address: 198.18.128.11}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-openai-perfeito.entrypoints: web,websecure
+      traefik.http.routers.wwz-openai-perfeito.rule: Host(`${WWZ_HOST_OPENAI_PERFEITO:?defina WWZ_HOST_OPENAI_PERFEITO (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-openai-perfeito.tls: "true"
+      traefik.http.routers.wwz-openai-perfeito.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-openai-perfeito.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/perfeito.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_PERFEITO:-5}
     mem_limit: ${WWZ_MEM_PERFEITO:-12g}
@@ -68,6 +78,15 @@ services:
     container_name: wwz-falhas-20pct
     networks:
       internal: {ipv4_address: 198.18.128.12}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-falhas-20pct.entrypoints: web,websecure
+      traefik.http.routers.wwz-falhas-20pct.rule: Host(`${WWZ_HOST_FALHAS:?defina WWZ_HOST_FALHAS (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-falhas-20pct.tls: "true"
+      traefik.http.routers.wwz-falhas-20pct.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-falhas-20pct.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/falhas-20pct.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_FALHAS:-3}
     mem_limit: ${WWZ_MEM_FALHAS:-6g}
@@ -81,6 +100,15 @@ services:
     container_name: wwz-latencia-intermitente
     networks:
       internal: {ipv4_address: 198.18.128.13}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-latencia-intermitente.entrypoints: web,websecure
+      traefik.http.routers.wwz-latencia-intermitente.rule: Host(`${WWZ_HOST_LATENCIA:?defina WWZ_HOST_LATENCIA (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-latencia-intermitente.tls: "true"
+      traefik.http.routers.wwz-latencia-intermitente.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-latencia-intermitente.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/latencia-intermitente.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_LATENCIA:-3}
     mem_limit: ${WWZ_MEM_LATENCIA:-6g}
@@ -94,6 +122,15 @@ services:
     container_name: wwz-indisponibilidade
     networks:
       internal: {ipv4_address: 198.18.128.14}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-indisponibilidade.entrypoints: web,websecure
+      traefik.http.routers.wwz-indisponibilidade.rule: Host(`${WWZ_HOST_INDISPONIBILIDADE:?defina WWZ_HOST_INDISPONIBILIDADE (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-indisponibilidade.tls: "true"
+      traefik.http.routers.wwz-indisponibilidade.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-indisponibilidade.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/indisponibilidade.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_INDISP:-2}
     mem_limit: ${WWZ_MEM_INDISP:-4g}
@@ -107,6 +144,15 @@ services:
     container_name: wwz-anthropic
     networks:
       internal: {ipv4_address: 198.18.128.15}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-anthropic.entrypoints: web,websecure
+      traefik.http.routers.wwz-anthropic.rule: Host(`${WWZ_HOST_ANTHROPIC:?defina WWZ_HOST_ANTHROPIC (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-anthropic.tls: "true"
+      traefik.http.routers.wwz-anthropic.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-anthropic.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/anthropic.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_ANTHROPIC:-3}
     mem_limit: ${WWZ_MEM_ANTHROPIC:-6g}
@@ -120,6 +166,15 @@ services:
     container_name: wwz-openrouter
     networks:
       internal: {ipv4_address: 198.18.128.16}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-openrouter.entrypoints: web,websecure
+      traefik.http.routers.wwz-openrouter.rule: Host(`${WWZ_HOST_OPENROUTER:?defina WWZ_HOST_OPENROUTER (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-openrouter.tls: "true"
+      traefik.http.routers.wwz-openrouter.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-openrouter.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/openrouter.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_OPENROUTER:-2}
     mem_limit: ${WWZ_MEM_OPENROUTER:-4g}
@@ -133,6 +188,15 @@ services:
     container_name: wwz-opencode
     networks:
       internal: {ipv4_address: 198.18.128.17}
+      network_public: {}
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: network_public
+      traefik.http.routers.wwz-opencode.entrypoints: web,websecure
+      traefik.http.routers.wwz-opencode.rule: Host(`${WWZ_HOST_OPENCODE:?defina WWZ_HOST_OPENCODE (autor/prod.env; o prod-deploy.sh grava no .env)}`)
+      traefik.http.routers.wwz-opencode.tls: "true"
+      traefik.http.routers.wwz-opencode.tls.certresolver: letsencrypt
+      traefik.http.services.wwz-opencode.loadbalancer.server.port: "8000"
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/opencode.yaml:/etc/wwz/wwz.yaml:ro"]
     cpus: ${WWZ_CPUS_OPENCODE:-2}
     mem_limit: ${WWZ_MEM_OPENCODE:-4g}

@@ -17,7 +17,10 @@
 # troca o caminho; modelo em deploy/prod/autor.env.example), sem padrão no código;
 # variável já no ambiente vence o arquivo. WWZ_PROD_SSH e WWZ_PROD_SSH_PORT (só com
 # --ssh), WWZ_PROD_PUBLIC_IP (portas 8000-8008) e WWZ_HOST_INFERENCIA/ADMIN/PANEL/
-# GRAFANA (HTTPS). Cada bloco exige só o que usa.
+# GRAFANA mais WWZ_HOST_OPENAI_PERFEITO, WWZ_HOST_FALHAS, WWZ_HOST_LATENCIA,
+# WWZ_HOST_INDISPONIBILIDADE, WWZ_HOST_ANTHROPIC, WWZ_HOST_OPENROUTER e
+# WWZ_HOST_OPENCODE (onze nomes obrigatórios em HTTPS, inclusive --only-https).
+# --only-ports e --only-claude-code dispensam todos os nomes HTTPS.
 #
 # Outras variáveis: SMOKE_IP (WWZ_PROD_PUBLIC_IP), SMOKE_HOST_WWZ/ADMIN/PANEL/GRAFANA
 # (WWZ_HOST_*), SMOKE_MODEL (wwz-fast),
@@ -91,7 +94,13 @@ for a in "$@"; do
 done
 command -v curl >/dev/null || { echo "prod-smoke: curl ausente" >&2; exit 2; }
 ((USE_SSH)) && need WWZ_PROD_SSH "$SSH_HOST" WWZ_PROD_SSH_PORT "$SSH_PORT"
-((DO_HTTPS)) && need WWZ_HOST_INFERENCIA "$H_WWZ" WWZ_HOST_ADMIN "$H_ADMIN" WWZ_HOST_PANEL "$H_PANEL" WWZ_HOST_GRAFANA "$H_GRAFANA"
+if ((DO_HTTPS)); then
+	need WWZ_HOST_INFERENCIA "$H_WWZ" WWZ_HOST_ADMIN "$H_ADMIN" WWZ_HOST_PANEL "$H_PANEL" WWZ_HOST_GRAFANA "$H_GRAFANA"
+	for host_var in WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE \
+		WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE; do
+		need "$host_var" "${!host_var:-}"
+	done
+fi
 if ((DO_PORTS)) || { ((DO_CC)) && [[ -z ${SMOKE_CC_URL:-} || -z ${SMOKE_CC_STRICT_URL:-} ]]; }; then
 	need WWZ_PROD_PUBLIC_IP "$IP"
 fi
@@ -282,6 +291,16 @@ if ((DO_HTTPS)); then
 	expect_pending "azure chat (deployment $AZ_DEPLOY)" "$W/azure/openai/deployments/$AZ_DEPLOY/chat/completions?api-version=2024-10-21" POST apikey "$CHAT" '"choices"'
 	expect "admin /admin/config sem token" "https://$H_ADMIN/admin/config" 401 GET none
 	expect "admin /admin/config com token" "https://$H_ADMIN/admin/config" 200 GET admin
+	# Um nome por instância (Traefik para a porta interna 8000).
+	expect "instância openai-perfeito" "https://$WWZ_HOST_OPENAI_PERFEITO/v1/chat/completions" 200 POST bearer "$CHAT" '"choices"'
+	expect "instância anthropic" "https://$WWZ_HOST_ANTHROPIC/v1/messages" 200 POST xapikey "$MSG" '"content"' "anthropic-version: 2023-06-01"
+	expect "instância openrouter" "https://$WWZ_HOST_OPENROUTER/api/v1/chat/completions" 200 POST bearer "{\"model\":\"$ORM\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":16}" '"choices"'
+	expect "instância opencode" "https://$WWZ_HOST_OPENCODE/zen/go/v1/chat/completions" 200 POST bearer "$CHAT" '"choices"' "x-opencode-session: ses-smoke"
+	# Falhas, latência e indisponibilidade respondem por desenho com erro ou lentidão: basta o nome rotear (não 404 do Traefik).
+	for h in "$WWZ_HOST_FALHAS" "$WWZ_HOST_LATENCIA" "$WWZ_HOST_INDISPONIBILIDADE"; do
+		req POST "https://$h/v1/chat/completions" bearer "$CHAT"
+		if [[ $RESP_CODE != 404 && $RESP_CODE != 000 ]]; then pass "instância $h roteia"; else fail "instância $h roteia" "https://$h"; fi
+	done
 	expect "painel /health/ready" "https://$H_PANEL/health/ready" 200 GET none
 	expect "grafana /login" "https://$H_GRAFANA/login" 200 GET none
 	# Assinatura OAuth em /anthropic (sem modo estrito: atrás do Traefik).

@@ -2,7 +2,7 @@
 
 Status: aceita
 Data: 2026-10-30
-Atualizada por: [0074](0074-assinatura-oauth-e-cliente-claude-code.md) (porta 8008) e [0076](0076-dados-do-autor-fora-do-git.md) (dados do servidor fora do git)
+Atualizada por: [0079](0079-smoke-https-por-instancia.md) (HTTPS por instância), [0074](0074-assinatura-oauth-e-cliente-claude-code.md) (porta 8008) e [0076](0076-dados-do-autor-fora-do-git.md) (dados do servidor fora do git)
 
 ## Contexto
 O humano cedeu um servidor próprio (x86_64, 56 núcleos, 125 GB), compartilhado com outras aplicações dele, com Docker e Traefik para a produção e os benchmarks pesados (`verify-heavy`).

@@ -19,7 +19,7 @@
 # Dados do servidor (ADR 0076): vêm de autor/prod.env (fora do git; WWZ_AUTHOR_ENV
 # troca o caminho; modelo em deploy/prod/autor.env.example), sem padrão no código;
 # variável já no ambiente vence o arquivo. WWZ_PROD_SSH e WWZ_PROD_SSH_PORT (ssh),
-# WWZ_HOST_INFERENCIA/ADMIN/PANEL/GRAFANA (gravados no .env do servidor, de onde o
+# WWZ_HOST_INFERENCIA/ADMIN/PANEL/GRAFANA e um WWZ_HOST_<INSTANCIA> por instância (gravados no .env do servidor, de onde o
 # compose os lê), WWZ_PROD_PUBLIC_IP (CREDENTIALS.md) e WWZ_PROD_HAPROXY (haproxy.cfg
 # próprio do servidor, relativo à raiz do repositório; sem ele, o genérico
 # deploy/prod/haproxy/haproxy.cfg). Outras variáveis: PROD_MIN_FREE_GB (4, disco
@@ -36,7 +36,7 @@ REMOTE_ROOT=/opt/white-wizard
 ROOT="${WWZ_PROD_ROOT:-$REMOTE_ROOT}"
 PROJECT=wwz
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd || true)"
-HOST_VARS="WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA"
+HOST_VARS="WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE"
 
 die() { echo "prod-deploy: $*" >&2; exit 1; }
 log() { echo "prod-deploy: $*" >&2; }

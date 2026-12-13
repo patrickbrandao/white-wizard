@@ -37,10 +37,10 @@ AUTHOR_VALS=""
 author_get() { env -i "${BASH:-bash}" -c 'source "$1" >/dev/null 2>&1; eval "printf %s \"\${$2:-}\""' _ "$1" "$2"; }
 if [[ -f $AUTHOR_ENV ]]; then
 	check "autor/prod.env: sintaxe de shell ($AUTHOR_ENV)" env -i "${BASH:-bash}" -n "$AUTHOR_ENV"
-	for k in WWZ_PROD_SSH WWZ_PROD_SSH_PORT WWZ_PROD_PUBLIC_IP WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA WWZ_HEAVY_SSH; do
+	for k in WWZ_PROD_SSH WWZ_PROD_SSH_PORT WWZ_PROD_PUBLIC_IP WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE WWZ_HEAVY_SSH; do
 		check "autor/prod.env define $k" test -n "$(author_get "$AUTHOR_ENV" "$k")"
 	done
-	for k in WWZ_PROD_SSH WWZ_PROD_PUBLIC_IP WWZ_PROD_PRIVATE_IP WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA; do
+	for k in WWZ_PROD_SSH WWZ_PROD_PUBLIC_IP WWZ_PROD_PRIVATE_IP WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE; do
 		v="$(author_get "$AUTHOR_ENV" "$k")"
 		v="${v#*@}"
 		[[ -z $v ]] || AUTHOR_VALS+="$v"$'\n'
@@ -62,8 +62,64 @@ check "autor.env.example: hosts de exemplo (*.example.com, 203.0.113.10)" \
 check "/autor/ no .gitignore" grep -qxF '/autor/' "$REPO/.gitignore"
 # Daqui em diante, só os valores de exemplo: nada do ambiente nem do autor.
 unset WWZ_PROD_SSH WWZ_PROD_SSH_PORT WWZ_PROD_PUBLIC_IP WWZ_PROD_PRIVATE_IP WWZ_HEAVY_SSH WWZ_PROD_HAPROXY \
-	WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA
+	WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE
 export WWZ_AUTHOR_ENV="$HERE/autor.env.example"
+
+# Clientes locais registram só destinos. Nenhuma conexão ou credencial real.
+smoke_hosts() (
+	local dir="$TMP/hosts" k v mode rc
+	mkdir -p "$dir"
+	cat >"$dir/ssh" <<'EOF'
+#!/bin/sh
+echo ssh >>"$TRACE"
+exit 1
+EOF
+	cat >"$dir/curl" <<'EOF'
+#!/usr/bin/env bash
+url=${!#}
+echo "$url" >>"$TRACE"
+cfg=$(cat)
+code=200
+case $url in
+*/openai/v1/chat/completions|*/admin/config) [[ $cfg == *Authorization* ]] || code=401 ;;
+esac
+printf 'anthropic-ratelimit-unified-status: allowed\r\n\r\n{"choices":[],"content":[],"candidates":[]}\n%s 0.1' "$code"
+EOF
+	cat >"$dir/load" <<'EOF'
+#!/bin/sh
+while [ "$#" -ge 2 ] && [ "$1" != --state ]; do shift; done
+[ "$#" -ge 2 ] || exit 1
+printf '{"access_token":"sk-ant-oat01-test"}' >"$2"
+EOF
+	chmod +x "$dir/ssh" "$dir/curl" "$dir/load"
+	run_smoke() {
+		env -i PATH="$dir:$PATH" TRACE="$dir/trace" WWZ_LOAD_BIN="$dir/load" WWZ_AUTHOR_ENV="$dir/hosts.env" \
+			WWZ_PROD_KEYS_FILE="$HERE/.env.example" "$SMOKE" "$@" >"$dir/result" 2>&1
+	}
+	while IFS='=' read -r k v; do
+		grep -v "^$k=" "$HERE/autor.env.example" >"$dir/hosts.env"
+		run_smoke --ssh --only-https
+		rc=$?
+		[[ $rc == 2 && ! -s $dir/trace ]] && grep -Fq "$k" "$dir/result" &&
+			grep -Fq 'autor/prod.env' "$dir/result" && grep -Fq 'deploy/prod/autor.env.example' "$dir/result" ||
+			{ echo "falha na validação de $k"; return 1; }
+	done < <(grep '^WWZ_HOST_' "$HERE/autor.env.example")
+	grep -Ev '^WWZ_HOST_(OPENAI_PERFEITO|FALHAS|LATENCIA|INDISPONIBILIDADE|ANTHROPIC|OPENROUTER|OPENCODE)=' "$HERE/autor.env.example" >"$dir/hosts.env"
+	run_smoke --ssh
+	[[ $? == 2 && ! -s $dir/trace ]] && grep -q WWZ_HOST_OPENAI_PERFEITO "$dir/result" || return 1
+	grep -v '^WWZ_HOST_' "$HERE/autor.env.example" >"$dir/hosts.env"
+	for mode in --only-ports --only-claude-code; do
+		: >"$dir/trace"
+		run_smoke --ssh "$mode"
+		grep -qx ssh "$dir/trace" || return 1
+	done
+	cp "$HERE/autor.env.example" "$dir/hosts.env"
+	run_smoke --only-https || return 1
+	while IFS='=' read -r k v; do
+		grep -Fq "https://$v/" "$dir/trace" || { echo "sem acesso a $k"; return 1; }
+	done < <(grep '^WWZ_HOST_' "$HERE/autor.env.example")
+)
+check "smoke HTTPS exige e acessa os onze hosts, modos diretos independentes" smoke_hosts
 
 # ---- haproxy (wwz-ports): o genérico do repositório e, se houver, o do autor
 HA="$HERE/haproxy/haproxy.cfg"
@@ -108,7 +164,7 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1 && com
 		check "IPs fixos do compose cobrem os destinos do haproxy" test "$(tr ' ' '\n' <<<"$want" | cut -d: -f2 | sort -u | tr '\n' ' ')" = \
 			"$(jq -r '.services|to_entries[]|select(.value.networks|has("internal"))|.value.networks.internal.ipv4_address//empty' "$C" | sort | tr '\n' ' ')"
 		check "valkey e prometheus sem ports" test "$(jq -r '[.services["wwz-valkey"],.services["wwz-prometheus"]|(.ports//[])|length]|add' "$C")" = 0
-		check "só admin, grafana e painel entram na network_public" test "$(jq -r '[.services|to_entries[]|select(.value.networks|has("network_public"))|.key]|sort|join(",")' "$C")" = "wwz-admin,wwz-grafana,wwz-panel"
+		check "só admin, grafana, painel e as sete instâncias de papel entram na network_public" test "$(jq -r '[.services|to_entries[]|select(.value.networks|has("network_public"))|.key]|sort|join(",")' "$C")" = "wwz-admin,wwz-anthropic,wwz-falhas-20pct,wwz-grafana,wwz-indisponibilidade,wwz-latencia-intermitente,wwz-openai-perfeito,wwz-opencode,wwz-openrouter,wwz-panel"
 		check "nomes de container começam com wwz" test -z "$(jq -r '.services|to_entries[]|select((.value.container_name//"")|startswith("wwz")|not)|.key' "$C")"
 		check "nomes de serviço começam com wwz" test -z "$(jq -r '.services|keys[]|select(startswith("wwz")|not)' "$C")"
 		check "volumes começam com wwz" test -z "$(jq -r '.volumes|to_entries[]|select(.value.name|startswith("wwz")|not)|.key' "$C")"
@@ -120,13 +176,13 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1 && com
 		check "todos os serviços com cpus e mem_limit" test -z "$(jq -r '.services|to_entries[]|select((.value.cpus//null)==null or (.value.mem_limit//null)==null)|.key' "$C")"
 		check "todos read_only" test -z "$(jq -r '.services|to_entries[]|select(.value.read_only!=true)|.key' "$C")"
 		check "haproxy só escuta portas > 1024" test -z "$(grep -oE 'bind 0.0.0.0:[0-9]+' "$HERE/haproxy/haproxy.cfg" | cut -d: -f2 | awk '$1<=1024')"
-		check "routers Traefik wwz-* com letsencrypt" test "$(jq -r '[.services[].labels//{}|to_entries[]|select(.key|test("^traefik\\.http\\.routers\\.wwz-[a-z]+\\.tls\\.certresolver$"))|select(.value=="letsencrypt")]|length' "$C")" = 4
+		check "routers Traefik wwz-* com letsencrypt" test "$(jq -r '[.services[].labels//{}|to_entries[]|select(.key|test("^traefik\\.http\\.routers\\.wwz-[a-z0-9-]+\\.tls\\.certresolver$"))|select(.value=="letsencrypt")]|length' "$C")" = 11
 		check "admin.debug fora da produção (compose não monta o de dev)" test -z "$(grep -l 'deploy/wwz/wwz.yaml' "$HERE/docker-compose.yml" || true)"
 		check "routers Traefik com os hosts do .env.example (WWZ_HOST_*)" \
-			test "$(jq -r '[.services[].labels//{}|to_entries[]|select(.key|test("^traefik\\.http\\.routers\\.wwz-[a-z]+\\.rule$"))|.value]|sort|join(" ")' "$C")" = \
-			'Host(`admin-wwz.example.com`) Host(`grafana-wwz.example.com`) Host(`panel-wwz.example.com`) Host(`wwz.example.com`)'
+			test "$(jq -r '[.services[].labels//{}|to_entries[]|select(.key|test("^traefik\\.http\\.routers\\.wwz-[a-z0-9-]+\\.rule$"))|.value]|sort|join(" ")' "$C")" = \
+			'Host(`admin-wwz.example.com`) Host(`anthropic-wwz.example.com`) Host(`falhas-20pct-wwz.example.com`) Host(`grafana-wwz.example.com`) Host(`indisponibilidade-wwz.example.com`) Host(`latencia-intermitente-wwz.example.com`) Host(`openai-perfeito-wwz.example.com`) Host(`opencode-wwz.example.com`) Host(`openrouter-wwz.example.com`) Host(`panel-wwz.example.com`) Host(`wwz.example.com`)'
 		grep -v '^WWZ_HOST_' "$HERE/.env.example" >"$TMP/nohost.env"
-		check "compose sem WWZ_HOST_* falha (nenhum host padrão)" eval '! env -u WWZ_HOST_INFERENCIA -u WWZ_HOST_ADMIN -u WWZ_HOST_PANEL -u WWZ_HOST_GRAFANA \
+		check "compose sem WWZ_HOST_* falha (nenhum host padrão)" eval '! env -u WWZ_HOST_INFERENCIA -u WWZ_HOST_ADMIN -u WWZ_HOST_PANEL -u WWZ_HOST_GRAFANA -u WWZ_HOST_OPENAI_PERFEITO -u WWZ_HOST_FALHAS -u WWZ_HOST_LATENCIA -u WWZ_HOST_INDISPONIBILIDADE -u WWZ_HOST_ANTHROPIC -u WWZ_HOST_OPENROUTER -u WWZ_HOST_OPENCODE \
 			docker compose --project-directory "$HERE" -f "$HERE/docker-compose.yml" --env-file "$TMP/nohost.env" config -q >/dev/null 2>&1'
 	fi
 else
@@ -290,13 +346,13 @@ check "WWZ_OAUTH_KEY wwz-key- com >= 32 chars base64url" grep -qE '^WWZ_OAUTH_KE
 check "CREDENTIALS.md lista WWZ_OAUTH_KEY" grep -qE '^WWZ_OAUTH_KEY=wwz-key-' "$CR/CREDENTIALS.md"
 check "token admin e senhas preenchidos" test "$(grep -cE '^(WWZ_ADMIN_TOKEN|WWZ_PANEL_ADMIN_PASSWORD|GRAFANA_ADMIN_PASSWORD|WWZ_PANEL_API_TOKEN|WWZ_PANEL_SESSION_KEY)=.{20,}$' "$CR/.env")" = 5
 check "credentials: WWZ_HOST_* de autor.env.example no .env" \
-	test "$(grep -E '^WWZ_HOST_' "$CR/.env" | sort | tr '\n' ' ')" = "WWZ_HOST_ADMIN=admin-wwz.example.com WWZ_HOST_GRAFANA=grafana-wwz.example.com WWZ_HOST_INFERENCIA=wwz.example.com WWZ_HOST_PANEL=panel-wwz.example.com "
+	test "$(grep -E '^WWZ_HOST_' "$CR/.env" | sort | tr '\n' ' ')" = "WWZ_HOST_ADMIN=admin-wwz.example.com WWZ_HOST_ANTHROPIC=anthropic-wwz.example.com WWZ_HOST_FALHAS=falhas-20pct-wwz.example.com WWZ_HOST_GRAFANA=grafana-wwz.example.com WWZ_HOST_INDISPONIBILIDADE=indisponibilidade-wwz.example.com WWZ_HOST_INFERENCIA=wwz.example.com WWZ_HOST_LATENCIA=latencia-intermitente-wwz.example.com WWZ_HOST_OPENAI_PERFEITO=openai-perfeito-wwz.example.com WWZ_HOST_OPENCODE=opencode-wwz.example.com WWZ_HOST_OPENROUTER=openrouter-wwz.example.com WWZ_HOST_PANEL=panel-wwz.example.com "
 check "credentials: CREDENTIALS.md com os hosts e o IP dos dados do autor" \
 	test "$(grep -cE 'https://admin-wwz\.example\.com/admin/\.\.\. e 203\.0\.113\.10:8007|https://panel-wwz\.example\.com |https://grafana-wwz\.example\.com ' "$CR/CREDENTIALS.md")" = 3
 sum0="$(cksum "$CR/.env")"
 WWZ_PROD_SOURCE_ONLY=1 WWZ_PROD_ROOT="$CR" WWZ_HOST_PANEL=painel.example.org bash -c 'source "$1"; _credentials' _ "$DEPLOY" >/dev/null 2>&1
 check "credentials: host novo troca só a linha dele no .env e regrava o CREDENTIALS.md" \
-	test "$(grep -c '^WWZ_HOST_PANEL=painel.example.org$' "$CR/.env")$(grep -c '^WWZ_HOST_' "$CR/.env")$(grep -c 'https://painel.example.org ' "$CR/CREDENTIALS.md")" = 141
+	test "$(grep -c '^WWZ_HOST_PANEL=painel.example.org$' "$CR/.env")" = 1 -a "$(grep -c '^WWZ_HOST_' "$CR/.env")" = 11 -a "$(grep -c 'https://painel.example.org ' "$CR/CREDENTIALS.md")" = 1
 WWZ_PROD_SOURCE_ONLY=1 WWZ_PROD_ROOT="$CR" bash -c 'source "$1"; _credentials' _ "$DEPLOY" >/dev/null 2>&1
 check "credentials: de volta ao host do autor.env.example, .env igual ao de antes" test "$(cksum "$CR/.env")" = "$sum0"
 NOH="$TMP/cred-nohost"
@@ -391,7 +447,7 @@ self_accept() { WWZ_PROD_SOURCE_ONLY=1 WWZ_PROD_HAPROXY_ACCEPT="$1" bash -c 'sou
 check "remote_self recusa ACCEPT que não é sha256" test -z "$(self_accept 'x; rm -rf /')"
 check "remote_self repassa ACCEPT sha256" grep -q "WWZ_PROD_HAPROXY_ACCEPT=$(printf 'b%.0s' {1..64}) bash -s -- _haproxy_apply" <(self_accept "$(printf 'b%.0s' {1..64})")
 check "remote_self leva os WWZ_HOST_* e o IP público, e a guarda aceita" \
-	test "$(self_accept none | grep -c 'WWZ_HOST_INFERENCIA=wwz.example.com WWZ_HOST_ADMIN=admin-wwz.example.com WWZ_HOST_PANEL=panel-wwz.example.com WWZ_HOST_GRAFANA=grafana-wwz.example.com WWZ_PROD_PUBLIC_IP=203.0.113.10 WWZ_PROD_ROOT=/opt/white-wizard ')" = 1
+	test "$(self_accept none | grep -c 'WWZ_HOST_INFERENCIA=wwz.example.com WWZ_HOST_ADMIN=admin-wwz.example.com WWZ_HOST_PANEL=panel-wwz.example.com WWZ_HOST_GRAFANA=grafana-wwz.example.com WWZ_HOST_OPENAI_PERFEITO=openai-perfeito-wwz.example.com WWZ_HOST_FALHAS=falhas-20pct-wwz.example.com WWZ_HOST_LATENCIA=latencia-intermitente-wwz.example.com WWZ_HOST_INDISPONIBILIDADE=indisponibilidade-wwz.example.com WWZ_HOST_ANTHROPIC=anthropic-wwz.example.com WWZ_HOST_OPENROUTER=openrouter-wwz.example.com WWZ_HOST_OPENCODE=opencode-wwz.example.com WWZ_PROD_PUBLIC_IP=203.0.113.10 WWZ_PROD_ROOT=/opt/white-wizard ')" = 1
 check "ssh vai ao destino e à porta de autor.env.example" \
 	grep -q -- '-p 22 .*root@prod.example.com' <(self_accept none)
 check "up usa as revisões renderizadas antes de esperar pela saúde" \

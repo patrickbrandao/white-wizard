@@ -4,28 +4,28 @@ Compose e templates da produção (ADR 0017, spec 019). Nada aqui tem segredo: c
 
 ## Dados do servidor (ADR 0076)
 
-Nada que identifique o servidor fica no repositório. Destino e porta ssh, IP público e privado, os quatro hosts HTTPS, o ssh do `verify-heavy` e o `haproxy.cfg` próprio do servidor são arquivos de implementação do autor, em `autor/` na raiz do repositório (pasta inteira no `.gitignore`):
+Nada que identifique o servidor fica no repositório. Destino e porta ssh, IP público e privado, os onze hosts HTTPS, o ssh do `verify-heavy` e o `haproxy.cfg` próprio do servidor são arquivos de implementação do autor, em `autor/` na raiz do repositório (pasta inteira no `.gitignore`):
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `autor/prod.env` | `KEY=VALUE` em sintaxe de shell: `WWZ_PROD_SSH`, `WWZ_PROD_SSH_PORT`, `WWZ_PROD_PUBLIC_IP`, `WWZ_PROD_PRIVATE_IP`, `WWZ_HOST_INFERENCIA`, `WWZ_HOST_ADMIN`, `WWZ_HOST_PANEL`, `WWZ_HOST_GRAFANA`, `WWZ_HEAVY_SSH` e, opcional, `WWZ_PROD_HAPROXY` |
+| `autor/prod.env` | `KEY=VALUE` em sintaxe de shell: `WWZ_PROD_SSH`, `WWZ_PROD_SSH_PORT`, `WWZ_PROD_PUBLIC_IP`, `WWZ_PROD_PRIVATE_IP`, `WWZ_HOST_INFERENCIA`, `WWZ_HOST_ADMIN`, `WWZ_HOST_PANEL`, `WWZ_HOST_GRAFANA`, os sete hosts da tabela abaixo, `WWZ_HEAVY_SSH` e, opcional, `WWZ_PROD_HAPROXY` |
 | `autor/haproxy.cfg` | O `haproxy.cfg` do servidor, quando o host tem outros serviços nas portas do wwz (apontado por `WWZ_PROD_HAPROXY=autor/haproxy.cfg`) |
 
 O modelo versionado é [`autor.env.example`](autor.env.example) (mesmas chaves, valores de exemplo: `root@prod.example.com`, porta 22, `203.0.113.10`, `wwz.example.com`, `admin-wwz.example.com`, `panel-wwz.example.com`, `grafana-wwz.example.com`). `scripts/prod-deploy.sh`, `scripts/prod-smoke.sh`, `scripts/heavy.sh` e `deploy/prod/test.sh` carregam `${WWZ_AUTHOR_ENV:-<raiz>/autor/prod.env}` se o arquivo existir; uma variável já definida no ambiente vence o arquivo. Não há padrão no código: sem o valor, o script falha citando `autor/prod.env` e o modelo antes de qualquer ssh. `scripts/prod-deploy.sh show-env` mostra o que foi lido e o `haproxy.cfg` que o `sync` enviaria, sem conectar. Os exemplos abaixo usam os valores do modelo.
 
-O compose não tem host padrão (`${WWZ_HOST_INFERENCIA:?…}` e os outros três): `credentials` e `up` gravam os `WWZ_HOST_*` de `autor/prod.env` no `/opt/white-wizard/.env` (cada um na linha que já tinha; só reescreve quando mudou), e os comandos de compose do `prod-deploy.sh` e do `heavy.sh` também os levam no ambiente, então `status` e `down` funcionam com um `.env` anterior a eles.
+O compose não tem host padrão (`${WWZ_HOST_INFERENCIA:?…}` e os outros dez): `credentials` e `up` gravam os `WWZ_HOST_*` de `autor/prod.env` no `/opt/white-wizard/.env` (cada um na linha que já tinha; só reescreve quando mudou), e os comandos de compose do `prod-deploy.sh` e do `heavy.sh` também os levam no ambiente, então `status` e `down` funcionam com um `.env` anterior a eles.
 
 ## O que sobe (projeto compose `wwz`)
 
 | Serviço (container) | Papel | Exposição | CPUs | Memória |
 | --- | --- | --- | --- | --- |
-| `wwz-openai-perfeito` | OpenAI sem erros, latência realista | IP público `:8000` | 5 | 12 GiB |
-| `wwz-falhas-20pct` | 20% de erros variados | `:8001` | 3 | 6 GiB |
-| `wwz-latencia-intermitente` | Latência de cauda pesada | `:8002` | 3 | 6 GiB |
-| `wwz-indisponibilidade` | Janela de 2 min a cada 10 min (UTC, minutos 0-1 de cada dezena) | `:8003` | 2 | 4 GiB |
-| `wwz-anthropic` | Driver Anthropic com a assinatura OAuth do Claude Code na raiz e o modo estrito em `/claude-code` (ver "Claude Code") | `:8004` e `:8008` (modo estrito) | 3 | 6 GiB |
-| `wwz-openrouter` | Driver OpenRouter | `:8005` | 2 | 4 GiB |
-| `wwz-opencode` | Driver OpenCode Go | `:8006` | 2 | 4 GiB |
+| `wwz-openai-perfeito` | OpenAI sem erros, latência realista | HTTPS `WWZ_HOST_OPENAI_PERFEITO` e `:8000` | 5 | 12 GiB |
+| `wwz-falhas-20pct` | 20% de erros variados | HTTPS `WWZ_HOST_FALHAS` e `:8001` | 3 | 6 GiB |
+| `wwz-latencia-intermitente` | Latência de cauda pesada | HTTPS `WWZ_HOST_LATENCIA` e `:8002` | 3 | 6 GiB |
+| `wwz-indisponibilidade` | Janela de 2 min a cada 10 min (UTC, minutos 0-1 de cada dezena) | HTTPS `WWZ_HOST_INDISPONIBILIDADE` e `:8003` | 2 | 4 GiB |
+| `wwz-anthropic` | Driver Anthropic com a assinatura OAuth do Claude Code na raiz e o modo estrito em `/claude-code` (ver "Claude Code") | HTTPS `WWZ_HOST_ANTHROPIC` e `:8004` e `:8008` (modo estrito) | 3 | 6 GiB |
+| `wwz-openrouter` | Driver OpenRouter | HTTPS `WWZ_HOST_OPENROUTER` e `:8005` | 2 | 4 GiB |
+| `wwz-opencode` | Driver OpenCode Go | HTTPS `WWZ_HOST_OPENCODE` e `:8006` | 2 | 4 GiB |
 | `wwz-admin` | Principal: todos os drivers por prefixo (`/openai`, `/anthropic` com a assinatura OAuth, `/openrouter`, `/opencode`, `/gemini`, `/azure`) e control plane | HTTPS `WWZ_HOST_INFERENCIA` (dados), HTTPS `WWZ_HOST_ADMIN` e `:8007` (admin) | 6 | 12 GiB |
 | `wwz-valkey` | Store e `ev:stream` do principal | só `wwz-internal` | 2 | 4 GiB |
 | `wwz-prometheus` | Métricas (raspa as 8 instâncias e o painel) | só `wwz-internal` | 1 | 2 GiB |
@@ -33,7 +33,7 @@ O compose não tem host padrão (`${WWZ_HOST_INFERENCIA:?…}` e os outros três
 | `wwz-panel` | Painel (`wwz-panel`) | HTTPS `WWZ_HOST_PANEL` | 1 | 2 GiB |
 | **Total** | | | **32** | **63 GiB** |
 
-Hosts HTTPS (Traefik, `entrypoints=web,websecure`, `certresolver=letsencrypt`, rede `network_public`): os quatro `WWZ_HOST_*` de `autor/prod.env` (no modelo, `wwz.example.com`, `admin-wwz.example.com`, `panel-wwz.example.com`, `grafana-wwz.example.com`). Routers `wwz-inferencia`, `wwz-admin`, `wwz-panel`, `wwz-grafana`. As instâncias por papel usam store `memory` (contadores isolados); só a principal usa Valkey e grava o `ev:stream` para o painel. O `deploy/prod/test.sh` confere a soma (≤ 32 núcleos e ≤ 64 GiB), as portas, os nomes `wwz*` e a ausência de `ports:` em Valkey e Prometheus.
+Hosts HTTPS (Traefik, `entrypoints=web,websecure`, `certresolver=letsencrypt`, rede `network_public`): os onze `WWZ_HOST_*` de `autor/prod.env` incluem inferência, admin, painel, Grafana e uma rota por instância de papel. As instâncias por papel usam store `memory` (contadores isolados); só a principal usa Valkey e grava o `ev:stream` para o painel. O `deploy/prod/test.sh` confere a soma (≤ 32 núcleos e ≤ 64 GiB), as portas, os nomes `wwz*` e a ausência de `ports:` em Valkey e Prometheus.
 
 IP do cliente no painel ([ADR 0077](../../specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 7; spec 016): o `wwz-panel` só é alcançado pelo Traefik na `network_public`, então a conexão TCP que ele vê é sempre a do Traefik. O `docker-compose.yml` não define `WWZ_PANEL_TRUSTED_PROXIES`, e com ela vazia o painel não confia em nenhum proxy: o limite de login (10 por minuto) vale para todos os visitantes juntos e `audit.ip`/`sessions.ip` gravam o IP do Traefik. Para o IP real, acrescente ao `environment` do `wwz-panel` a sub-rede da `network_public`, lida no servidor com `docker network inspect network_public --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` (por exemplo, `WWZ_PANEL_TRUSTED_PROXIES: 192.0.2.0/24`). Não liste faixas mais largas que essa rede: quem estiver nelas poderia forjar o IP da auditoria. O Traefik, sem `forwardedHeaders.trustedIPs` no entrypoint, descarta o `X-Forwarded-For` recebido e manda só o IP de quem o conectou; se houver outro proxy na frente do Traefik, o IP gravado é o desse proxy, a menos que o entrypoint confie nele.
 
@@ -91,6 +91,8 @@ scripts/prod-smoke.sh --ssh           # lê as chaves por ssh, só em memória
 ```
 
 `scripts/prod-deploy.sh deploy` encadeia `build`, `push-images`, `sync`, `credentials` e `up`. Para ver as credenciais: `ssh -p "$WWZ_PROD_SSH_PORT" "$WWZ_PROD_SSH" cat /opt/white-wizard/CREDENTIALS.md` (valores de `autor/prod.env`) (o agente nunca as imprime nem as grava no repositório).
+
+O smoke HTTPS (incluindo `--only-https`) exige os onze nomes antes de ler credenciais e testa as sete rotas individuais. Os perfis de falhas, latência e indisponibilidade verificam roteamento. Sem um nome, sai com código 2. Os modos `--only-ports` e `--only-claude-code` dispensam HTTPS.
 
 O smoke (`scripts/prod-smoke.sh`) chama `/openai`, `/anthropic`, `/openrouter`, `/opencode`, `/gemini` e `/azure` no `WWZ_HOST_INFERENCIA`, `/admin/config` (401 sem token, 200 com), o painel e o Grafana, e as portas 8000-8008 (8001 com 200 requisições, 10%-30% de erros; 8003 coerente com a janela UTC). Claude Code: login `--setup-token` e o `anthropic-ratelimit-unified-status` do assinante em `/anthropic` no HTTPS; na 8004, `GET /api/hello` 200, login, `ask` 200 na raiz e o assinante com `anthropic-ratelimit-unified-status`; na 8008, `HEAD /claude-code/api/hello` 200, `ask` 200 em `/claude-code` (`sdk-cli` e `cli`) e um curl comum em `/claude-code/v1/messages` com 403 e `x-wwz-client-verification: failed` (`--only-claude-code` roda só esse bloco; `SMOKE_CC_URL` troca a base da raiz e `SMOKE_CC_STRICT_URL` a do modo estrito). Usa o `wwz-load` de `WWZ_LOAD_BIN`, do `PATH` ou um `go build ./cmd/wwz-load` temporário; o token só passa pelo `--state` num diretório temporário 0700, apagado na saída. Falha com a lista de URLs que quebraram e imprime só nome, código e tempo.
 

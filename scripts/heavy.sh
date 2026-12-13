@@ -362,7 +362,8 @@ heavy_prod_filter() {
 # ambiente do comando; sem eles, valem os do .env do servidor.
 heavy_prod_compose() {
 	local k hosts=""
-	for k in WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA; do
+	for k in WWZ_HOST_INFERENCIA WWZ_HOST_ADMIN WWZ_HOST_PANEL WWZ_HOST_GRAFANA \
+		WWZ_HOST_OPENAI_PERFEITO WWZ_HOST_FALHAS WWZ_HOST_LATENCIA WWZ_HOST_INDISPONIBILIDADE WWZ_HOST_ANTHROPIC WWZ_HOST_OPENROUTER WWZ_HOST_OPENCODE; do
 		[ -z "${!k:-}" ] || hosts="$hosts$k=$(heavy_q "${!k}")"
 	done
 	hssh "cd $(heavy_q "$WWZ_PROD_DIR") && ${hosts}docker compose -p wwz --env-file .env --env-file images.env -f docker-compose.yml $*"

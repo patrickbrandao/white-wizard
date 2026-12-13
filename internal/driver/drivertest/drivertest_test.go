@@ -8,6 +8,7 @@ import (
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/gemini"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/openai"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/openrouter"
+	_ "github.com/patrickbrandao/white-wizard/internal/driver/typesafe"
 )
 
 // TestOpenRouterModelName runs the suite on the one driver with a
@@ -33,6 +34,10 @@ func TestGemini(t *testing.T) { drivertest.Run(t, drivertest.MustNew(t, "gemini"
 // annotations, Azure envelope, apim-request-id).
 func TestAzure(t *testing.T) { drivertest.Run(t, drivertest.MustNew(t, "azure")) }
 
+// TestTypeSafe runs the suite on the TypeSafe dialect (POST /v1/systemone,
+// KindSystemOne), whose checks live in typesafe.go.
+func TestTypeSafe(t *testing.T) { drivertest.Run(t, drivertest.MustNew(t, "typesafe")) }
+
 // TestNeutralProfile runs the suite with an empty profile, the path a new
 // driver without provider expectations takes: only dialect-neutral checks.
 func TestNeutralProfile(t *testing.T) {
@@ -40,7 +45,7 @@ func TestNeutralProfile(t *testing.T) {
 }
 
 func TestProfileFor(t *testing.T) {
-	for _, name := range []string{"openai", "anthropic", "opencode", "openrouter", "gemini", "azure"} {
+	for _, name := range []string{"openai", "anthropic", "opencode", "openrouter", "gemini", "azure", "typesafe"} {
 		p, ok := drivertest.ProfileFor(name)
 		if !ok || len(p.Surfaces) == 0 || p.Credential == nil || p.Policy.Entities == nil {
 			t.Errorf("ProfileFor(%q) = %+v, %v", name, p, ok)

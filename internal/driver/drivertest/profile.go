@@ -304,7 +304,8 @@ func concat(rs ...[]driver.Route) []driver.Route {
 func lim(l string) map[string]any { return map[string]any{"limit": l} }
 
 // ProfileFor returns the built-in profile of a driver name (openai,
-// anthropic, opencode, openrouter, gemini). Each call returns a fresh copy.
+// anthropic, opencode, openrouter, gemini, azure, typesafe). Each call
+// returns a fresh copy.
 func ProfileFor(name string) (Profile, bool) {
 	switch name {
 	case "openai":
@@ -319,6 +320,8 @@ func ProfileFor(name string) (Profile, bool) {
 		return geminiProfile(), true
 	case "azure":
 		return azureProfile(), true
+	case "typesafe":
+		return typeSafeProfile(), true
 	}
 	return Profile{}, false
 }

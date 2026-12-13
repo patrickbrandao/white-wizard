@@ -23,6 +23,7 @@ import (
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/openai"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/opencode"
 	_ "github.com/patrickbrandao/white-wizard/internal/driver/openrouter"
+	_ "github.com/patrickbrandao/white-wizard/internal/driver/typesafe"
 	"github.com/patrickbrandao/white-wizard/internal/engine"
 	"github.com/patrickbrandao/white-wizard/internal/limits"
 	"github.com/patrickbrandao/white-wizard/internal/metrics"

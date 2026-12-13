@@ -34,6 +34,9 @@ const (
 	// the method (generateContent, streamGenerateContent, countTokens) are
 	// in the path, which the driver reads from x-wwz-path.
 	KindGenerate Kind = "generate"
+	// KindSystemOne is TypeSafe's POST /v1/systemone (ADR 0078): typed
+	// questions about a state, answered in one JSON body, never streamed.
+	KindSystemOne Kind = "systemone"
 	// KindResource is an auxiliary route the driver serves through Extra
 	// and that needs the method, the path or the query (Gemini's paged
 	// models listing and cachedContents).

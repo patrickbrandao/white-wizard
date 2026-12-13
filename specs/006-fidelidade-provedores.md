@@ -25,6 +25,7 @@ Pesquisa normativa do comportamento de OpenAI, Anthropic, OpenCode Go, OpenRoute
 - [ ] A forma serializada do wwz é idêntica byte a byte à fixture real normalizada (campos na mesma ordem, mesma sequência de eventos SSE) para cada endpoint, stream e erro gravado
 - [ ] SDKs oficiais `openai`, `anthropic`, `google-genai` e `openai` com `AzureOpenAI` (Python e Node) consomem cada endpoint, stream, erro e header sem diferença em relação ao provedor real
 - [ ] Limites (429, cotas, headers de limite, comportamento sob rajada) conferidos no real com as chaves de `real-keys.env`, ou marcados "não conferido" na seção "Não conferidos no real"
+- [ ] Driver `typesafe` ([ADR 0078](decisions/0078-driver-typesafe.md), 16.8): toda resposta observada no real sem chave é reproduzida byte a byte (`TestObservedWithoutKey`), na raiz e sob prefixo; as respostas de `/v1/systemone` têm probabilidades que somam 1 e `confidence` pelas fórmulas documentadas; latência, erros, limites e cenários do engine valem na rota
 - [ ] Nenhum comportamento descrito nesta spec é desvio deliberado do real; o que vem só da documentação ou de relato público está marcado "não conferido"
 - [ ] Driver `openrouter`: `model` resolvido como o real ([ADR 0052](decisions/0052-openrouter-aceita-id-sem-autor.md)): slug ou nome sem autor, em qualquer caixa, aceito com `model` = slug completo; nome parcial, desconhecido ou de outro autor → 400 `<model> is not a valid model ID` (envelope Anthropic em `/api/v1/messages`); `GET /api/v1/model/{author}/{slug}` com os 404 reais; todas as fixtures de `testdata/real/openrouter/models/` idênticas no `go test`; driver `azure`: deployment inexistente → 404 `DeploymentNotFound`; driver `gemini`: chave inválida → 400 `API_KEY_INVALID` com o corpo da seção 16.5
 - [ ] Ordem chave × corpo × modelo como o real (16.7, [ADR 0053](decisions/0053-tokenizador-bpe-e-ordem-chave-corpo.md)): todas as fixtures de `testdata/real/{openai,anthropic,openrouter}/auth-order/` reproduzidas no `go test` (`TestRealFixturesAuthOrder`; a credencial inválida é enviada literal, como gravada); modelo após `retires_at` responde como inexistente na mesma posição da ordem que um nome desconhecido
@@ -662,6 +663,56 @@ Normativo para os drivers `openai`, `anthropic`, `openrouter` e `opencode` ([ADR
   2. Depois o **modelo**, antes da chave: modelo inexistente → 400 `{"error":{"type":"server_error","message":"Upstream request failed: Model is unavailable."}}`, mesmo com chave inválida.
   3. Por último a chave: inválida → 401 `{"error":{"type":"server_error","message":"Upstream request failed: Invalid credential"}}`; ausente (ou `public`) na base Go → 401 `{"error":{"type":"server_error","message":"Upstream request failed: Go requires a credential"}}` (conferido, `shape/error_nokey.json` e `free/public_go_base.json`); `public` com modelo pago na base pay-as-you-go → 401 `AuthError` `Missing API key.` (conferido, `free/public_paid_model.json`).
 
+### 16.8 TypeSafe AI (System One, modelo Jev)
+
+Driver `typesafe` ([ADR 0078](decisions/0078-driver-typesafe.md)). A API (`https://api.typesafe.ai`, FastAPI atrás da Cloudflare) não gera texto: o modelo Jev responde perguntas tipadas sobre um estado. Cada item abaixo diz de onde veio: **observado** = resposta da API real em 2026-12-12, sem chave, reproduzida byte a byte por `TestObservedWithoutKey`; **documentado** = `openapi.json` do real (versão 0.2.0, copiado em `internal/driver/typesafe/openapi.json`) ou `docs.typesafe.ai`. O que é documentado e não observado está em "Não conferidos no real".
+
+**Rotas**
+
+| Rota | Método | Chave | Conteúdo |
+| --- | --- | --- | --- |
+| `/v1/systemone` | POST | sim | Perguntas sobre um estado (abaixo) |
+| `/v1/models` | GET | sim | `{"models":[{"name","description","release_date"}]}` |
+| `/health` | GET | não | 200 sem corpo e sem `x-typesafe-request-id` (observado) |
+| `/openapi.json` | GET | não | O documento OpenAPI (observado) |
+
+Qualquer outro caminho é 404 `{"detail":"Not Found"}`, também `/v1/models/{id}` e `/V1/models` (observado). Método errado numa rota servida é 405 `{"detail":"Method Not Allowed"}` com `allow` (observado: `GET /v1/systemone` → `allow: POST`; `POST` e `HEAD /v1/models` → `allow: GET`). Barra final numa rota servida é 307 com `location` para o caminho sem a barra, na origem do wwz ([ADR 0073](decisions/0073-origem-das-urls-absolutas-do-wwz.md)) (observado). Nenhum desses olha a chave.
+
+**Credencial.** `Authorization: Bearer <chave>`, com `bearer` em qualquer caixa. Sem o header, com outro esquema (`Basic`), com o token vazio ou com a chave em `x-api-key`: 403 `{"detail":{"error_type":"authentication_error","message":"Must supply an API key! Check your request and try again."}}`. Com um bearer que não é chave: 401 `{"detail":{"error_type":"authentication_error","message":"Cannot authenticate with the server. Please check your API key and try again."}}` (os dois observados).
+
+**Headers.** Toda resposta, menos a de `/health`, traz `x-typesafe-request-id: req_<32 hex>`, um UUID versão 7 sem hífens cujos 48 primeiros bits são o instante em milissegundos (observado). `content-type: application/json`; o JSON é compacto. A requisição aceita `TypeSafe-Danger-Zone-Images: true` (obrigatório com `assets` ou pergunta `box`) e `TypeSafe-Danger-Zone-Long-Context: true` (documentados). Nenhum header de limite é documentado além do `retry-after` que os SDKs honram.
+
+**Requisição** (`POST /v1/systemone`, documentado): `model` (nome ou alias), `state` (texto, objeto ou lista), `questions` (objeto com ao menos uma pergunta, nome → pergunta) e `assets` opcional (nome → `{"type":"image","format","data_base64"}` ou `{"type":"image","part"}` num corpo `multipart/form-data`).
+
+| Pergunta | Campos | Resposta |
+| --- | --- | --- |
+| `noul` | `instructions`, `criteria` (`{"true","false"}`) opcionais | `{"type":"noul","noul":p}`: probabilidade de sim, sem `confidence` |
+| `choice` | `criteria` obrigatório: objeto de 1 a 255 opções | `{"type":"choice","choice","confidence","probabilities":{opção:p}}` |
+| `score` | `criteria` obrigatório: lista de 1 a 10 níveis | `{"type":"score","score","confidence","legend":{"0":…},"probabilities":{"0":p}}` |
+| `box` | `instructions`; exige o header de imagens | `{"type":"box","box":{"top","bottom","left","right"},"confidence"}` |
+
+**Resposta** (documentado): `{"model","answers":{nome: resposta},"usage":{"input_tokens","output_tokens"}}`, com `model` no id versionado que respondeu (nunca o alias) e as respostas na ordem das perguntas. O wwz inventa as respostas ([ADR 0078](decisions/0078-driver-typesafe.md), itens 4 e 5): determinísticas por modelo, estado e pergunta; valores com duas casas; probabilidades que somam 1; `choice` é a opção mais provável e `confidence` é `(p_max − 1/n)/(1 − 1/n)`; `score` é a média dos níveis ponderada pelas probabilidades e `confidence` é `max(0, 1 − Σ p_i·|i − m| / MAD_unif)`, com `m` o nível mais provável e `MAD_unif = (1/n)·Σ|i − (n−1)/2|` (fórmulas documentadas; conferidas nos exemplos da documentação). `input_tokens` é a contagem do engine sobre o estado e as perguntas; `output_tokens` é um custo fixo por pergunta. Um cenário cujo conteúdo é um objeto JSON define as respostas pelo nome da pergunta.
+
+**Ordem das recusas** (observada sem chave; a parte depois da chave é documentada):
+
+1. `Content-Encoding` fora de `gzip`, `x-gzip`, `zstd` e `identity`, ou em camadas: 415 `{"detail":{"error_type":"api_usage_error","message":"Unsupported Content-Encoding '<valor>'; supported: gzip, zstd."}}`.
+2. Corpo `application/json` sem compressão e com sintaxe inválida: 422 `{"detail":[{"type":"json_invalid","loc":["body",<posição>],"msg":"JSON decode error","input":"{}","ctx":{"error":"<mensagem do json.loads do CPython>"}}]}`.
+3. A chave (403 ou 401, acima). Corpo vazio, `[]`, `NaN`, BOM, UTF-8 inválido, aninhamento fundo, chaves repetidas, `text/plain`, gzip malformado e multipart recebem a resposta da chave quando ela falta ou é inválida.
+4. Corpo comprimido malformado: 400. Corpo vazio: 422 `missing` em `["body"]`. Tipo de conteúdo que não é JSON nem multipart: 422 `model_attributes_type`.
+5. Regras do texto: UTF-8 sem BOM e números finitos (400 `api_usage_error`); sintaxe (422 `json_invalid`).
+6. Schema da requisição: 422 com um item por erro na forma do pydantic (`type`, `loc`, `msg`, `input` como texto, `ctx`): `missing`, `string_type`, `dict_type`, `list_type`, `too_short`, `too_long`, `union_tag_not_found`, `union_tag_invalid`, `model_attributes_type`, `literal_error`.
+7. Regras do conteúdo: no máximo 64 níveis de objetos e listas em `state`, `instructions` e `criteria`; números que cabem num `float` (400).
+8. Imagens: header de imagens presente; cada asset referenciado em `state`, `instructions` ou `criteria`; referências de até 1 024 bytes cada e 65 536 no total; PNG ou JPEG estático de até 16 MiB e lados de 280 a 1 568 px; no multipart, a primeira parte se chama `request` e cada parte de imagem tem nome único, não vazio, tipo `image/png`, `image/jpeg`, `image/jpg` ou `application/octet-stream` e é usada por exatamente um asset (400; grande demais, 413).
+9. Modelo, limites e contexto pelo engine: modelo desconhecido, 400; acima do `context_window` do modelo (64 000 tokens no Jev), 400 `max_tokens_exceeded`; limite de taxa, 429 com `retry-after`; sobrecarga, 529.
+
+**Corpo.** Até 32 MiB, também depois de descomprimir (413); o wwz precisa de `server.max_request_body_mb: 32` para aceitar o mesmo que o real (spec 003).
+
+**Modelos** (documentado): `jev-1.14.0` e `jev-1.13.0`; os aliases `jev-latest` e `jev-preview` apontam para `jev-1.14.0`. A listagem traz os aliases, não os ids versionados: no wwz, um modelo com `aliases` é listado uma vez por alias e um sem `aliases` pelo `id`; `description` e `release_date` vêm de `models[].extra`. Preço: US$ 0,042 por milhão de tokens de entrada, saída grátis.
+
+**Erros do engine** (`errors`, caos, `x-wwz-return-error`): 400 `api_usage_error`, 400 `max_tokens_exceeded`, 401/403 `authentication_error`, 403 `permission_error`, 404, 405, 413 `api_usage_error`, 429 `rate_limit_error` (+ `retry-after`), 500/502/504 `internal_server_error`, 529 `overloaded_error` (+ `retry-after`), todos em `{"detail":{"error_type","message"}}`.
+
+Fontes: [OpenAPI](https://api.typesafe.ai/openapi.json), [System One](https://docs.typesafe.ai/api/system-one), [List models](https://docs.typesafe.ai/api/list-models), [Errors](https://docs.typesafe.ai/api/errors), [Models](https://docs.typesafe.ai/models), [Confidence](https://docs.typesafe.ai/confidence), [Images](https://docs.typesafe.ai/images).
+
 ### Não conferidos no real
 
 Inventário do que o wwz faz sem ter conferido no provedor real ([ADR 0042](decisions/0042-fidelidade-total-ao-provedor-real.md)): veio da documentação, de relato público, do binário de um cliente ou de inferência, e fica assim até ganhar fixture em `testdata/real/<provedor>/` (ou teste equivalente). Esta seção é a única lista ([ADR 0076](decisions/0076-dados-do-autor-fora-do-git.md)); as marcas "não conferido" espalhadas nas seções acima continuam valendo e repetem parte dela. Regras: quem implementa um comportamento sem conferi-lo acrescenta o item aqui na mesma tarefa; quem o confere tira o item e grava a fixture; o que foi conferido e diverge do wwz entra em "Conferido no real e ainda não reproduzido" até a correção. Para fechar itens com chaves novas, ver a spec 018, "Passos do humano".
@@ -672,6 +723,14 @@ Inventário do que o wwz faz sem ter conferido no provedor real ([ADR 0042](deci
 - Tool calls e `json_schema` acima dos tetos do gerador de argumentos ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 2; spec 007, "Tetos do gerador"): o wwz responde 200 com argumentos de melhor esforço (`minItems`/`maxItems` atendidos até 256 itens por array, ou até `tool_calls.max_array_len` se for maior; `minLength` atendido até 16 KiB, orçamento por documento, `{}` para schema acima de 256 KiB). O que cada provedor real faz com um schema que pede `minItems` ou `minLength` enormes, que se referencia em muitas propriedades `required` ou que tem centenas de kB não foi conferido: se recusa (status, `code` e texto) ou se o modelo gera até `max_tokens`.
 - Keep-alive em stream cujo primeiro evento demora ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 3; spec 008, "Keep-alive"): durante a fila e o TTFT o wwz não manda nenhum byte, em nenhum driver, e a resposta abre no primeiro evento com todos os headers; a exceção é o chat do OpenRouter (abaixo). Se o provedor real abre a resposta e manda `: ping`, evento `ping` ou outro comentário antes do primeiro evento, em que intervalo e com que headers, não foi conferido: nenhuma fixture de `testdata/real/` traz keep-alive antes do primeiro evento.
 - Tool calls e `json_schema` com valores inválidos ou extremos no schema (auditoria de 2026-11-12, relatório 464; spec 007, "Tool calls", item 4): `minItems`, `maxItems`, `minLength` ou `maxLength` negativos, propriedade ou definição `null`, `integer` com `minimum`/`maximum` fora de int64 e `number` com limites no extremo de float64. O wwz responde 200 com argumentos de melhor esforço e nunca recusa. O que cada provedor real responde não foi conferido: se recusa o schema (status, `code` e texto) ou se o aceita e o que o modelo gera.
+
+**TypeSafe** ([ADR 0078](decisions/0078-driver-typesafe.md); nenhuma chave disponível em 2026-12-12, só o que a API responde sem chave foi conferido)
+- Bytes da resposta 200 de `/v1/systemone` e de `/v1/models`: ordem dos campos, formato dos números (`0.0`/`1.0`), `confidence` de Box (o exemplo do OpenAPI traz `null`; o wwz escreve um número), `model` versionado na resposta (o exemplo do OpenAPI repete o alias).
+- `usage.output_tokens`: o wwz usa um custo fixo por pergunta (16 Noul, 18 Score, 21 Box, 12 + 9 por opção em Choice); a contagem real não é documentada. `input_tokens` vem do tokenizador simulado.
+- Os 422 de schema (itens, ordem, `loc` com o tipo da pergunta e o membro da união, `input` e seu corte em 200 bytes): derivados das convenções do pydantic v2 e do OpenAPI. Do 422 `json_invalid`, só a mensagem de `{bad` foi observada; as outras seguem o CPython 3.13.
+- Textos e `error_type` dos 400 (regras do corpo, imagens, multipart, compressão), do 413, do 429 (`rate_limit_error`), do 529 (`overloaded_error`), dos 5xx e do 403 de permissão; a resposta a um modelo desconhecido (o wwz responde 400 `api_usage_error`).
+- Limites: o real mede requisições e tokens por segundo por organização; headers do 429 além de `retry-after`/`retry-after-ms`.
+- Não reproduzidos: o limite de 32 000 tokens por pergunta e o header `TypeSafe-Danger-Zone-Long-Context` (262 000 tokens); Box só no Jev 1.14; o custo em tokens de uma imagem (o wwz usa o do engine).
 
 **OpenAI**
 - Headers `x-ratelimit-*-project-tokens`: só pela documentação (o projeto real usado não tem limite próprio); não conferidos a presença no 429, o reset exato e os headers gerais quando o projeto é mais apertado que a organização.

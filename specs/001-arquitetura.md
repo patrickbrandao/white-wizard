@@ -53,7 +53,7 @@ O pipeline está implementado em `internal/engine`, servido por `internal/server
 | `internal/chaos` | Injeção de erros e faults | 009 |
 | `internal/limits` | Interface `Store` + `Memory` e `Valkey`; políticas de cluster (ADR 0025) | 010, 012 |
 | `internal/scenario` | Motor de cenários stateless | 011 |
-| `internal/driver/...` | Registry, dialetos `oai`/`anth`/`gemini` (`oai/structured`: regras de Structured Outputs `strict` compartilhadas pelo servidor e pelo `azure`), SSE e os 6 drivers (`openai`, `anthropic`, `opencode`, `openrouter`, `gemini`, `azure`; [ADR 0043](decisions/0043-drivers-gemini-e-azure.md)) | 005, 006 |
+| `internal/driver/...` | Registry, dialetos `oai`/`anth`/`gemini` (`oai/structured`: regras de Structured Outputs `strict` compartilhadas pelo servidor e pelo `azure`), SSE e os 7 drivers (o `typesafe` pela [ADR 0078](decisions/0078-driver-typesafe.md); `openai`, `anthropic`, `opencode`, `openrouter`, `gemini`, `azure`; [ADR 0043](decisions/0043-drivers-gemini-e-azure.md)) | 005, 006 |
 | `internal/engine` | Pipeline, overrides `x-wwz-*`, Recorder, Resilience | 013, 017 |
 | `internal/metrics` | Exposição Prometheus | 013 |
 | `internal/clientip` | IP real atrás de proxy reverso (`TRUSTED_PROXIES`) | 013 |

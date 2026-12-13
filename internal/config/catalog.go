@@ -14,10 +14,11 @@ const (
 	DialectOpenAI    = "openai"
 	DialectAnthropic = "anthropic"
 	DialectGemini    = "gemini"
+	DialectTypeSafe  = "typesafe"
 )
 
 // dialects lists the valid models[].protocols values besides "*".
-var dialects = []string{DialectOpenAI, DialectAnthropic, DialectGemini}
+var dialects = []string{DialectOpenAI, DialectAnthropic, DialectGemini, DialectTypeSafe}
 
 // Speaks reports whether the model is served in dialect: protocols lists it
 // or "*" (an empty list is "*").

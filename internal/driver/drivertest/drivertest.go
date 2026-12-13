@@ -42,6 +42,10 @@
 // generate routes and takes Profile.Gemini, whose Vertex flag selects the
 // checks of a gateway that answers in Vertex AI's form (vertex.go).
 //
+// A driver with a driver.KindSystemOne route speaks the TypeSafe dialect
+// (typed questions about a state, no text and no stream) and runs the
+// same groups with that dialect's checks (typesafe.go).
+//
 // Provider expectations come from a Profile. The five built-in drivers have
 // one each, derived from specs 006 and 010 (see ProfileFor); Run picks it by
 // Name(). A new driver passes WithProfile (usually a copy of ProfileFor of the
@@ -182,6 +186,8 @@ func Run(t *testing.T, d driver.Driver, opts ...Option) {
 	}
 
 	switch {
+	case s.systemOne():
+		s.runSystemOne(t)
 	case s.gemini() && len(s.sub(notGenerate, nil).surfaces()) > 0:
 		// A driver with several dialects runs one suite per dialect
 		// (task 283): the Chat/Messages/Responses checks on the routes of

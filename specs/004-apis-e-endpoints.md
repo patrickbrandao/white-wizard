@@ -85,6 +85,17 @@ O Claude Code chama `POST /v1/messages?beta=true`: a query `beta` é aceita e ig
 
 As mesmas rotas existem sob `/v1/`, como no real.
 
+**TypeSafe AI** (driver `typesafe`, [ADR 0078](decisions/0078-driver-typesafe.md); detalhes na spec 006, 16.8)
+
+| Endpoint | Método | Notas |
+| --- | --- | --- |
+| `/v1/systemone` | POST | `model`, `state`, `questions` (`noul`, `choice`, `score`, `box`), `assets`; corpo JSON (com `Content-Encoding: gzip` ou `zstd`) ou `multipart/form-data` com as imagens; resposta `{"model","answers","usage"}`, nunca em stream |
+| `/v1/models` | GET | `{"models":[{"name","description","release_date"}]}`: os aliases, não os ids versionados; não há `/v1/models/{id}` (404) |
+| `/health` | GET | 200 sem corpo, sem chave |
+| `/openapi.json` | GET | O documento OpenAPI do real, sem chave |
+
+Credencial `Authorization: Bearer`; toda resposta menos a de `/health` traz `x-typesafe-request-id`. Na raiz, `/v1/systemone`, `/health` e `/openapi.json` são só do `typesafe`; `/v1/models` com bearer é disputado com o `openai` e vai para o `typesafe` só com um header `TypeSafe-Danger-Zone-*` ou o `User-Agent` de um SDK da TypeSafe (spec 005), por isso o uso normal é montá-lo num prefixo ou numa porta própria.
+
 **Azure OpenAI** (driver `azure`, ADR 0043; detalhes na spec 006, 16.6)
 
 | Endpoint | Método | Notas |

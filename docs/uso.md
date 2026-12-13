@@ -118,6 +118,8 @@ curl -s $B/api/v1/responses \
 
 **Gemini e Azure OpenAI** ([ADR 0043](../specs/decisions/0043-drivers-gemini-e-azure.md)) não fazem parte dos padrões embutidos: declare-os em `drivers:` (por exemplo `- {name: gemini, prefix: /gemini}` e `- {name: azure, prefix: /azure}`, ver abaixo) ou use o `deploy/prod/config/todos.yaml`. Os modelos embutidos falam só `openai` e `anthropic` (`protocols`), então a rota Gemini responde 404 `models/wwz-fast is not found` até um modelo declarar o dialeto, por exemplo `models: [{id: wwz-fast, protocols: ["*"]}]` (ver [configuracao.md](configuracao.md)); o `todos.yaml` já faz isso. Com os prefixos acima e esse modelo:
 
+**TypeSafe AI** ([ADR 0078](../specs/decisions/0078-driver-typesafe.md)) também fica fora dos padrões embutidos: declare `- {name: typesafe, prefix: /typesafe}` e um modelo com `protocols: [typesafe]` (configuração e `curl` em [drivers.md](drivers.md#typesafe)).
+
 ```sh
 # Gemini: x-goog-api-key ou ?key=; stream com ?alt=sse
 curl -s $B/gemini/v1beta/models/wwz-fast:generateContent \

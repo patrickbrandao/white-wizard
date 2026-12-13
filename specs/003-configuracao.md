@@ -25,8 +25,8 @@ Schema YAML, variáveis `WWZ_*`, recarga e precedência de parâmetros (seção 
 - [ ] Recarga com erro mantém a configuração anterior
 - [ ] `server.strict` ou `cache_hit_probability` no YAML: `wwz validate`, boot e recarga recusam como campo desconhecido, com linha e coluna
 - [ ] `errors.outages` (raiz, perfil e inline) com `schedule`, `timezone`, `duration`, `rate`, `type` ou `drivers` inválido: boot abortado, recarga recusada e `wwz validate` com erro que cita o caminho da janela
-- [ ] `models[].protocols` ausente ou vazio vale `["*"]` (o modelo é servido nos três dialetos)
-- [ ] `models[].protocols` com valor fora de `openai`/`anthropic`/`gemini`/`*`/`openrouter`/`opencode`, ou `models[].drivers` com nome desconhecido: `wwz validate`, boot e recarga recusam citando `models[i]`; `openrouter`/`opencode` em `protocols` geram aviso e a tradução da ADR 0048
+- [ ] `models[].protocols` ausente ou vazio vale `["*"]` (o modelo é servido nos quatro dialetos: `openai`, `anthropic`, `gemini` e `typesafe`, [ADR 0078](decisions/0078-driver-typesafe.md))
+- [ ] `models[].protocols` com valor fora de `openai`/`anthropic`/`gemini`/`typesafe`/`*`/`openrouter`/`opencode`, ou `models[].drivers` com nome desconhecido: `wwz validate`, boot e recarga recusam citando `models[i]`; `openrouter`/`opencode` em `protocols` geram aviso e a tradução da ADR 0048
 - [ ] Um modelo com `protocols: [openai]` e sem `drivers` é servido em `POST /v1/chat/completions` dos drivers `openai`, `openrouter` e `opencode`, aparece nos três `/v1/models` e recebe o erro de modelo inexistente em `POST /v1/messages` do `anthropic`
 - [ ] `types` e `mid_stream_types` de perfil de erros (`profiles.errors.*` e `errors` inline do modelo) com nome desconhecido, `weights` com chave que não está em `types` (ou na lista padrão, com `types` vazio) ou com peso ≤ 0 ou não finito, e `models[].generation.reasoning_field` fora da regra do driver que serve o modelo: boot, recarga e `wwz validate` recusam citando o caminho (`profiles.errors.flaky.types[1]`, `models[x].generation.reasoning_field`)
 - [ ] `drivers[].opts` é recusado com a mensagem de renomeação; `drivers[].options.reasoning_field` é aceito conforme a spec 007
@@ -172,7 +172,7 @@ O YAML é lido em modo estrito: campo desconhecido é erro com linha e coluna. V
 | `listen` | `:8000` | Endereço `host:porta`; mudar exige restart |
 | `reuseport` | `false` | Um listener `SO_REUSEPORT` por CPU |
 | `concurrency` | 262 144 | Máximo de conexões simultâneas do fasthttp |
-| `max_request_body_mb` | 4 | Corpo maior → 413 no formato do driver |
+| `max_request_body_mb` | 4 | Corpo maior → 413 no formato do driver. A TypeSafe real aceita 32 MiB: use `32` ao servir o driver `typesafe` (spec 006, 16.8) |
 | `read_timeout`, `write_timeout`, `idle_timeout` | 60 s, sem limite, 120 s | Durações Go (`30s`, `2m`) |
 | `auth` | `keys` | `keys` ou `none`; outro valor é erro |
 | `startup_duration` | 0 | `/health/ready` devolve 503 durante esse tempo |

@@ -130,9 +130,13 @@ func New(eng *engine.Engine, opts Options) (*Server, error) {
 		MaxRequestBodySize:    bodyMB * 1024 * 1024,
 		NoDefaultServerHeader: true,
 		NoDefaultContentType:  true,
-		CloseOnShutdown:       true,
-		Logger:                fastLogger{log},
-		ConnState:             s.connState,
+		// The body reaches the driver as sent: fasthttp's pre-parse would
+		// hand back a multipart form rebuilt without the content type of
+		// its parts and in another order (TypeSafe's images, ADR 0078).
+		DisablePreParseMultipartForm: true,
+		CloseOnShutdown:              true,
+		Logger:                       fastLogger{log},
+		ConnState:                    s.connState,
 	}
 	if t := cfg.Server.TLS; t.SelfSigned && t.CertFile == "" {
 		if _, err := s.selfSignedTLS(); err != nil {

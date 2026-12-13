@@ -21,6 +21,7 @@ Cada provedor simulado é um driver: rotas, autenticação, parsing, serializaç
 | `opencode` | implementado | Sob `/inference`, `/inference/go`, `/zen` e `/zen/go`: `/openai/v1/chat/completions`, `/v1/chat/completions`, `/openai/v1/responses`, `/v1/responses` (roteamento "portável": sem estado e sem campos que exigem alvo nativo, como no real), `/anthropic/v1/messages`, `/v1/messages`, `/v1/models`, `/v1/usage`; só sob `/inference` e `/inference/go`: `/google/v1beta/models/{m}:generateContent` e `:streamGenerateContent`; na raiz do mount: o Console em `/console/...` ([OpenCode](#console)) | `Authorization: Bearer` em todas as rotas, inclusive Messages (também `x-api-key` na rota Messages; `x-goog-api-key` ou bearer na rota Gemini); `public` é o modo gratuito sem conta ([OpenCode](#modo-public-e-modelos-gratuitos)); `x-opencode-session` obrigatório (400 `MissingSessionID`). Todo modelo do catálogo da base responde em todas as rotas, qualquer que seja `protocols` (ADR 0062); modelo desconhecido ou fora do catálogo da base é 400 `Model is unavailable.` |
 | `gemini` | implementado ([ADR 0043](../specs/decisions/0043-drivers-gemini-e-azure.md)) | `/v1beta/models`, `/v1beta/models/{m}`, `/v1beta/models/{m}:generateContent`, `:streamGenerateContent`, `:countTokens`, `/v1beta/cachedContents` e `/v1beta/cachedContents/{id}` (e o mesmo sob `/v1/`) | `x-goog-api-key` ou `?key=` |
 | `azure` | implementado, não conferido ([ADR 0043](../specs/decisions/0043-drivers-gemini-e-azure.md)) | `/openai/deployments/{deployment}/chat/completions?api-version=…`, `/openai/deployments/{deployment}/completions`, `/openai/models`, `/openai/v1/chat/completions`, `/openai/v1/responses`, `/openai/v1/models` | `api-key` ou `Authorization: Bearer` |
+| `typesafe` | implementado; conferido só no que o real responde sem chave ([ADR 0078](../specs/decisions/0078-driver-typesafe.md)) | `/v1/systemone`, `/v1/models`, `/health`, `/openapi.json` | `Authorization: Bearer` |
 
 Exemplos de chamada com `curl` em [uso.md](uso.md#chamar-cada-driver).
 
@@ -282,6 +283,42 @@ Driver `azure` ([ADR 0043](../specs/decisions/0043-drivers-gemini-e-azure.md), s
 - **Responses** (`/openai/v1/responses`): o motor do driver `openai` com a mesma validação (mesma ordem e textos; deployment desconhecido → 404 `DeploymentNotFound`; `api-version` fora de `v1`/`preview` → 404 antes do corpo) e `content_filters` no objeto final (corpo e evento `response.completed`): uma entrada `prompt` sempre e uma `completion` quando a saída tem texto, `{source_type, blocked, content_filter_results}`.
 - **Limites**: cada deployment (`<conta>/<modelo>`) recebe os limites de contagem do tier da conta; com TPM, o RPM é derivado dele (6 por 1 000 TPM nos modelos de chat; 1 por 1 000 em o3/o4-mini; 1 por 6 000 no o1; 1 por 10 000 em o3-mini/o1-mini/o3-pro), e as requisições são avaliadas em 1 s (RPM ≥ 60; 600 RPM = 10 por segundo) ou 10 s. O `rps` do tier não existe no Azure. Gasto, créditos e cota em dólar ficam na conta; `keys[].limits` e `projects[].limits` seguem como tetos próprios.
 - **Pendências**: `/openai/responses?api-version=` da API clássica; janelas curtas também no TPM (a doc só as descreve no RPM); `content_filter_offsets`.
+
+## TypeSafe
+
+Driver `typesafe` ([ADR 0078](../specs/decisions/0078-driver-typesafe.md), spec 006 seção 16.8): a API da [TypeSafe AI](https://typesafe.ai/) (`api.typesafe.ai`), em que o modelo Jev responde perguntas tipadas sobre um estado. Não gera texto, não tem tool calls e não faz stream. Conferido contra o real em 2026-12-12 **sem chave**: tudo o que a API responde a quem não tem chave sai byte a byte igual (`TestObservedWithoutKey`); o resto segue o `openapi.json` do real e a documentação.
+
+- **Rotas**: `POST /v1/systemone`, `GET /v1/models`, `GET /health` (200 sem corpo) e `GET /openapi.json` (o documento do real), as duas últimas sem chave. Caminho desconhecido 404 `{"detail":"Not Found"}`; método errado 405 com `allow`; barra final 307 para o caminho sem ela.
+- **Perguntas**: `noul` (probabilidade de sim), `choice` (uma entre 1 a 255 opções), `score` (1 a 10 níveis ordenados) e `box` (bordas de um retângulo numa imagem). A resposta traz, por pergunta, `probabilities` que somam 1 e `confidence` pelas fórmulas da documentação; `usage.input_tokens` é o tamanho do estado e das perguntas.
+- **Respostas inventadas e repetíveis**: a mesma requisição recebe sempre a mesma resposta. Para escolher o que sai, use um cenário (ou `x-wwz-*`) cujo conteúdo seja um objeto JSON com os nomes das perguntas: `{"is_billing": 0.97, "team": "sales", "urgency": 3, "where": {"top": 0.1, "bottom": 0.2, "left": 0.3, "right": 0.4}}`.
+- **Credencial**: `Authorization: Bearer`. Sem bearer, 403 `authentication_error`; com bearer inválido, 401. `Content-Encoding` não suportado (415) e JSON quebrado (422 `json_invalid`) são recusados antes da chave, como no real.
+- **Validação**: os 422 têm a forma do FastAPI/pydantic (`detail` com `type`, `loc`, `msg`, `input`, `ctx`); regras do corpo (UTF-8 sem BOM, números finitos, 64 níveis de aninhamento) e de imagens dão 400 `api_usage_error`.
+- **Imagens**: header `TypeSafe-Danger-Zone-Images: true`; `assets` em base64 ou em partes de um `multipart/form-data`; PNG ou JPEG de até 16 MiB e lados de 280 a 1 568 px. Corpo `gzip` e `zstd` aceitos.
+- **Headers**: `x-typesafe-request-id: req_<UUIDv7 em hex>` em toda resposta menos `/health`; `retry-after` no 429 e no 529; nenhum `x-ratelimit-*`.
+- **O que vale do engine**: latência, fila, `errors` e caos, `x-wwz-return-error`, limites (`rps`, `rpm`, `tpm`, concorrência), `context_window` (400 `max_tokens_exceeded`), cenários, métricas e admin, como nos outros drivers.
+- **Configuração**: o driver não está nos padrões embutidos. O bearer é o mesmo do `openai`, então monte-o num prefixo ou numa porta própria; a TypeSafe real aceita corpos de 32 MiB.
+
+```yaml
+server:
+  max_request_body_mb: 32
+drivers:
+  - { name: typesafe, prefix: /typesafe }   # SDK: base_url = http://host:8000/typesafe
+keys:
+  - { key: ts-teste }                        # ou server.auth: none para aceitar qualquer chave
+models:
+  - id: jev-1.14.0
+    aliases: [jev-latest, jev-preview]      # a listagem mostra os aliases, como no real
+    protocols: [typesafe]
+    context_window: 64000
+    pricing: { input_per_m: 0.042, output_per_m: 0 }
+    extra: { description: "General-purpose system one model.", release_date: "2026-09-15" }
+```
+
+```bash
+curl -s http://localhost:8000/typesafe/v1/systemone -H 'Authorization: Bearer ts-teste' -H 'Content-Type: application/json' -d '{"model":"jev-latest","state":"I was charged twice.","questions":{"billing":{"type":"noul","instructions":"Is this about billing?"}}}'
+```
+
+- **Não conferido** (exige uma chave da TypeSafe): os bytes das respostas 200, `output_tokens`, os textos dos 400/413/429/529, a resposta a um modelo desconhecido. Não reproduzidos: o limite de 32 000 tokens por pergunta, `TypeSafe-Danger-Zone-Long-Context` e Box só no Jev 1.14. Lista completa na spec 006, "Não conferidos no real".
 
 ## Criar um driver
 

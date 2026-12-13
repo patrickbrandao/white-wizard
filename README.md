@@ -41,11 +41,11 @@ go run ./cmd/wwz serve -scenarios-dir ./scenarios
 # data plane em :8000; control plane em 127.0.0.1:9000 (sem token, só loopback)
 ```
 
-Sem `-config`, o servidor sobe com os padrões embutidos: drivers `openai`, `anthropic`, `openrouter` e `opencode` na raiz (`gemini` e `azure` entram por `drivers:` no YAML, com ou sem prefixo, e pedem um modelo com `protocols: ["*"]` ou `[gemini]`), modelos `wwz-fast`, `wwz-realistic` e `wwz-flaky` (dialetos `openai` e `anthropic`) e chaves `wwz-key-01` a `wwz-key-10`. `go run ./cmd/wwz validate -config meu.yaml` confere uma configuração antes de subir.
+Sem `-config`, o servidor sobe com os padrões embutidos: drivers `openai`, `anthropic`, `openrouter` e `opencode` na raiz (`gemini`, `azure` e `typesafe` entram por `drivers:` no YAML, com ou sem prefixo, e pedem um modelo com `protocols: ["*"]` ou `[gemini]`), modelos `wwz-fast`, `wwz-realistic` e `wwz-flaky` (dialetos `openai` e `anthropic`) e chaves `wwz-key-01` a `wwz-key-10`. `go run ./cmd/wwz validate -config meu.yaml` confere uma configuração antes de subir.
 
 ## Drivers
 
-Seis drivers, um por provedor, todos fiéis ao real ([ADR 0042](specs/decisions/0042-fidelidade-total-ao-provedor-real.md)). Rotas completas, limites e erros em [docs/drivers.md](docs/drivers.md); exemplos de `curl` em [docs/uso.md](docs/uso.md#chamar-cada-driver).
+Sete drivers, um por provedor, todos fiéis ao real ([ADR 0042](specs/decisions/0042-fidelidade-total-ao-provedor-real.md)). Rotas completas, limites e erros em [docs/drivers.md](docs/drivers.md); exemplos de `curl` em [docs/uso.md](docs/uso.md#chamar-cada-driver).
 
 | Driver | Rotas principais | Credencial |
 | --- | --- | --- |
@@ -54,6 +54,7 @@ Seis drivers, um por provedor, todos fiéis ao real ([ADR 0042](specs/decisions/
 | `openrouter` | `/api/v1/chat/completions`, `/api/v1/responses`, `/api/v1/messages`, `/api/v1/models`, `/api/v1/key` | `Authorization: Bearer` |
 | `opencode` | Sob `/inference/go` e `/zen/go`: `/v1/chat/completions`, `/v1/responses`, `/anthropic/v1/messages`, `/google/v1beta/models/{m}:generateContent` (só em `/inference`), `/v1/usage`; exige `x-opencode-session` | `Authorization: Bearer` (`x-goog-api-key` na rota Gemini) |
 | `gemini` | `/v1beta/models/{m}:generateContent`, `:streamGenerateContent`, `:countTokens`, `/v1beta/models`, `/v1beta/cachedContents` | `x-goog-api-key` ou `?key=` |
+| `typesafe` | `/v1/systemone` (perguntas tipadas sobre um estado: `noul`, `choice`, `score`, `box`), `/v1/models`, `/health`, `/openapi.json` | `Authorization: Bearer` |
 | `azure` | `/openai/deployments/{d}/chat/completions?api-version=…`, `/openai/v1/chat/completions`, `/openai/v1/responses`, `/openai/models` | `api-key` ou `Authorization: Bearer` |
 
 A Responses API existe nos drivers `openai`, `azure`, `openrouter` e `opencode` ([ADR 0055](specs/decisions/0055-contrato-da-responses-api.md)); só o `openai` guarda estado (`previous_response_id`), nos demais é 400 como no real.

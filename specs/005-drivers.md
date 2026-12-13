@@ -18,7 +18,7 @@ Interface comum de driver, divisão driver × núcleo e registro de novos driver
 - Política de entidades por driver (níveis IP/chave/usuário/conta)
 
 ## Critérios de aceite
-- [ ] Suíte `drivertest` passa para openai, anthropic, opencode, openrouter, gemini e azure
+- [ ] Suíte `drivertest` passa para openai, anthropic, opencode, openrouter, gemini, azure e typesafe
 - [ ] Driver novo não altera o núcleo (validação e opções por interface opcional; teste de fronteira de imports)
 - [ ] Na raiz sem prefixo, a detecção por credencial e caminho escolhe o driver certo para cada SDK oficial (`openai`, `AzureOpenAI`, `anthropic`, `google-genai`)
 - [ ] Nenhum driver tem opção que o faça divergir do provedor real (ADR 0042), exceto `client_verification` do `anthropic` (exceção pedida pelo humano, [ADR 0074](decisions/0074-assinatura-oauth-e-cliente-claude-code.md))
@@ -34,13 +34,14 @@ Interface comum de driver, divisão driver × núcleo e registro de novos driver
 - [specs/decisions/0068-lote-de-specs-da-auditoria-do-done.md](decisions/0068-lote-de-specs-da-auditoria-do-done.md)
 - [specs/decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md](decisions/0072-recursos-do-opencode-ai-no-driver-opencode.md)
 - [specs/decisions/0074-assinatura-oauth-e-cliente-claude-code.md](decisions/0074-assinatura-oauth-e-cliente-claude-code.md)
+- [specs/decisions/0078-driver-typesafe.md](decisions/0078-driver-typesafe.md)
 - [specs/decisions/0077-lote-da-auditoria-de-2026-11-12.md](decisions/0077-lote-da-auditoria-de-2026-11-12.md) (item 3: `Ping` só depois do `Start`; `core.StreamPreparer`)
 
 ## Comportamento
 
 ### 17. Drivers de provedor
 
-Cada provedor simulado é um driver Go que implementa uma interface única; o núcleo (gerador, latência, erros, limites em Valkey, métricas) não sabe qual provedor está atendendo. Os drivers do MVP são `openai`, `anthropic`, `opencode`, `openrouter`, `gemini` e `azure` ([ADR 0043](decisions/0043-drivers-gemini-e-azure.md)); um driver novo é um pacote novo registrado em uma linha. Todo driver é o provedor real: nenhuma opção o faz divergir dele ([ADR 0042](decisions/0042-fidelidade-total-ao-provedor-real.md)); as condições que o operador configura (latência, erros, limites, cenários) saem na forma exata do provedor.
+Cada provedor simulado é um driver Go que implementa uma interface única; o núcleo (gerador, latência, erros, limites em Valkey, métricas) não sabe qual provedor está atendendo. Os drivers do MVP são `openai`, `anthropic`, `opencode`, `openrouter`, `gemini` e `azure` ([ADR 0043](decisions/0043-drivers-gemini-e-azure.md)), mais o `typesafe` ([ADR 0078](decisions/0078-driver-typesafe.md)), que não é um provedor de chat: responde perguntas tipadas sobre um estado em `POST /v1/systemone` (tipo de rota `KindSystemOne`, dialeto `typesafe`), sem texto gerado e sem stream; um driver novo é um pacote novo registrado em uma linha. Todo driver é o provedor real: nenhuma opção o faz divergir dele ([ADR 0042](decisions/0042-fidelidade-total-ao-provedor-real.md)); as condições que o operador configura (latência, erros, limites, cenários) saem na forma exata do provedor.
 
 **O que o driver decide e o que o núcleo decide**
 
@@ -157,4 +158,5 @@ Sem `prefix`, cada driver atende seus caminhos canônicos na raiz; colisões (`/
 | `opencode` | workspace, membro | US$ em janelas de 5 h, semana e mês |
 | `openrouter` | conta | crédito por chave, orçamento em voo, RPM/RPD dos `:free` |
 | `gemini` | projeto (a chave resolve para o projeto, nunca limita sozinha) | RPM, TPM de entrada, RPD (reset à meia-noite do Pacífico) por modelo e tier |
+| `typesafe` | conta (organização) | requisições e tokens por segundo no real; no wwz, `rps`, `rpm` e `tpm` da conta, sem reserva de tokens ([ADR 0078](decisions/0078-driver-typesafe.md), item 9) |
 | `azure` | deployment (quota TPM por subscrição, região, modelo e tipo de deployment) | TPM do deployment e RPM derivado dele, avaliados em janelas de 1 s ou 10 s |

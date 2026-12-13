@@ -9,8 +9,8 @@
 | [002-organizacao-do-trabalho.md](002-organizacao-do-trabalho.md) | Organização do trabalho | Papéis, git, tarefas, DoD, escalonamento | 000, 001 | aprovada |
 | [003-configuracao.md](003-configuracao.md) | Configuração | YAML, env, recarga, precedência; sem opção de desvio do real | 000, 001 | rascunho |
 | [004-apis-e-endpoints.md](004-apis-e-endpoints.md) | APIs e endpoints | Rotas de inferência (OpenAI, Anthropic, Gemini, Azure), auth, headers, validação sempre como o real; modo `public` e Console do OpenCode | 000, 001, 003 | rascunho |
-| [005-drivers.md](005-drivers.md) | Drivers | Interface e registro dos 6 drivers, detecção na raiz, deployments do Azure | 001, 004 | rascunho |
-| [006-fidelidade-provedores.md](006-fidelidade-provedores.md) | Fidelidade aos provedores | Princípio da fidelidade total (ADR 0042); limites, bloqueios e erros de OpenAI, Anthropic (com a assinatura OAuth do Claude Code, ADR 0074), OpenCode, OpenRouter, Gemini e Azure; lista única dos não conferidos no real (ADR 0076) | 005 | rascunho |
+| [005-drivers.md](005-drivers.md) | Drivers | Interface e registro dos 7 drivers (o `typesafe` pela ADR 0078), detecção na raiz, deployments do Azure | 001, 004 | rascunho |
+| [006-fidelidade-provedores.md](006-fidelidade-provedores.md) | Fidelidade aos provedores | Princípio da fidelidade total (ADR 0042); limites, bloqueios e erros de OpenAI, Anthropic (com a assinatura OAuth do Claude Code, ADR 0074), OpenCode, OpenRouter, Gemini, Azure e TypeSafe (ADR 0078); lista única dos não conferidos no real (ADR 0076) | 005 | rascunho |
 | [007-geracao-respostas.md](007-geracao-respostas.md) | Geração de respostas | Texto, tool calls, raciocínio, tokens, cache de prompt real por provedor | 003, 004 | rascunho |
 | [008-latencia.md](008-latencia.md) | Latência | Distribuições, carga, pacing, efeito do cache no TTFT | 003 | rascunho |
 | [009-erros-e-caos.md](009-erros-e-caos.md) | Erros e caos | Erros, faults, escopo por teste | 004, 005 | rascunho |

@@ -263,7 +263,8 @@ func ResolveModel(cfg *config.Config, drv driver.Driver, name string) (*config.M
 }
 
 // Dialect is the wire dialect of a route kind (ADR 0048): Messages and
-// count_tokens are anthropic; Gemini's models/{m}:{method} is gemini; chat,
+// count_tokens are anthropic; Gemini's models/{m}:{method} is gemini;
+// TypeSafe's systemone is typesafe; chat,
 // completions, responses and embeddings are openai.
 func Dialect(kind driver.Kind) string {
 	switch kind {
@@ -271,6 +272,8 @@ func Dialect(kind driver.Kind) string {
 		return config.DialectAnthropic
 	case driver.KindGenerate:
 		return config.DialectGemini
+	case driver.KindSystemOne:
+		return config.DialectTypeSafe
 	default:
 		return config.DialectOpenAI
 	}

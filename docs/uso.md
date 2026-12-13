@@ -291,6 +291,8 @@ curl -s $A/admin/scenarios -H "$T"                                    # lista
 curl -s -X DELETE "$A/admin/scenarios?name=search-then-answer" -H "$T"  # remove
 ```
 
+Para carregar vários cenários juntos, separe os documentos com `---`. O próximo cenário pode começar na mesma linha do marcador. Um documento inválido rejeita o lote inteiro.
+
 **Escolher** (ordem de `scenarios.select`): header `x-wwz-scenario`, `metadata.scenario` (OpenAI) ou `metadata.user_id` com prefixo `scenario:` (Anthropic), marcador `[[wwz:nome]]` na última mensagem do usuário, sufixo `-scenario-<nome>` no `model`, e por fim o `match` dos cenários listados em `models[].scenarios`.
 
 ```sh

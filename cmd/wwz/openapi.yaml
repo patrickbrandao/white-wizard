@@ -309,7 +309,8 @@ paths:
       summary: Carrega ou substitui cenários (corpo YAML)
       description: |
         Corpo YAML com um ou mais documentos de cenário (separados por `---`), no formato da
-        spec 011. Cenário com nome já existente é substituído. Se qualquer documento for
+        spec 011. O documento pode começar na linha de `---` ou na seguinte.
+        Cenário com nome já existente é substituído. Se qualquer documento for
         inválido, nada é aplicado e os cenários anteriores continuam valendo (I23).
         O registro não guarda a origem do cenário (ADR 0059): um cenário enviado aqui com o
         nome de um dos seis embutidos é removido numa recarga com `scenarios.builtin: false`,

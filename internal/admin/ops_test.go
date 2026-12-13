@@ -155,6 +155,29 @@ steps:
     content: bye
 `
 
+func TestScenarioDocumentMarkers(t *testing.T) {
+	s := newServer(t, fastCfg)
+	want(t, do(t, s, "POST", "/admin/scenarios", "application/yaml", scnA+"--- {name: d}\n"), 400)
+	if s.eng.Scenarios.Get("a") != nil {
+		t.Fatal("partial load with invalid inline document")
+	}
+	for _, second := range []string{
+		"--- {name: b, steps: [{id: s1, content: bye}]}\n",
+		"---\t{name: b, steps: [{id: s1, content: bye}]}\n",
+		"--- # next scenario\n" + scnB,
+		"---\n" + scnB,
+		"...\n---\n" + scnB + "...\n",
+	} {
+		r := do(t, s, "POST", "/admin/scenarios", "application/yaml", scnA+second)
+		want(t, r, 200)
+		var result struct{ Loaded []string }
+		r.json(t, &result)
+		if strings.Join(result.Loaded, ",") != "a,b" {
+			t.Fatalf("marker %q: loaded %v", second, result.Loaded)
+		}
+	}
+}
+
 func TestScenarios(t *testing.T) {
 	s := newServer(t, fastCfg)
 	r := do(t, s, "GET", "/admin/scenarios", "", "")

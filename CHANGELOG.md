@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- A importação em lote valida também os cenários escritos na linha de `---` antes de alterar o registro (517).
 - A auditoria do painel registra sucessos e erros do admin mesmo após cancelamento HTTP, com prazo próprio de 5 s (516).
 - O reset de conversas rejeita corpo e identificador nulos sem alterar as tentativas (515).
 - Backups manuais e agendados do painel usam temporários exclusivos e publicam a cópia diária por rename atômico (514).

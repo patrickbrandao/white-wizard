@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/patrickbrandao/white-wizard/internal/limits"
 	"github.com/patrickbrandao/white-wizard/internal/panel/store"
@@ -209,5 +211,48 @@ func TestDecodeResetRejectsNull(t *testing.T) {
 		if _, err := decodeAction(ActionReset, []byte(body)); err == nil {
 			t.Errorf("accepted %s", body)
 		}
+	}
+}
+
+func TestAuditSurvivesDisconnect(t *testing.T) {
+	e := newEnv(t)
+	db := e.st.DB()
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	waits := db.Stats().WaitCount
+	client, leave := context.WithCancel(t.Context())
+	defer leave()
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.api.Act(client, Actor{Name: "op", Role: store.RoleOperator}, ActionBlock, limits.Entity{Kind: limits.KindKey, ID: "test-01"}, ActionRequest{Reason: "audit"})
+		done <- err
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for db.Stats().WaitCount == waits {
+		if time.Now().After(deadline) {
+			t.Fatal("audit did not wait for writer")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if st := wwzState(t, e, "key", "test-01"); st.Status != limits.StatusSuspended {
+		t.Fatal("action not applied")
+	}
+	leave()
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.st.Audit.Query(t.Context(), store.AuditFilter{Action: "entity.block"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows: %d, %v", len(rows), err)
+	}
+	a, d := lastAudit(t, e)
+	if a.User != "op" || a.Target != "key/test-01" || a.Result != store.ResultOK || d.After == nil || d.Before == nil {
+		t.Fatalf("audit: %+v %+v", a, d)
 	}
 }

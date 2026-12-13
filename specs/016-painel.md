@@ -281,6 +281,8 @@ Falha de uma fonte não derruba o painel: a API responde 502 com o envelope de e
 
 ### Ações e mapeamento para a API admin
 
+A ação usa o contexto do cliente. A gravação do resultado em `audit` tem prazo próprio de 5 s, mesmo após desconexão. Falha de gravação é registrada no log e gera 500 se a ação teve sucesso. Se a ação também falhou, prevalece o erro da ação. O painel não repete a ação remota.
+
 Cada ação do painel chama uma rota de `cmd/wwz/openapi.yaml` e grava `audit` com `diff.before` (estado da entidade antes, via `GET`), `diff.request` e `diff.after` (resposta). Erro do admin vira `result = 'error'` e a API do painel responde 502 (ou repassa 400/404).
 
 | Ação do painel | Rota do wwz |

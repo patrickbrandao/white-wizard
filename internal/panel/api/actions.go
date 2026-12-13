@@ -84,7 +84,10 @@ func (a *API) record(ctx context.Context, actor Actor, action, target string, se
 		entry.Result, entry.Error, after = store.ResultError, err.Error(), nil
 	}
 	entry.Diff, _ = store.NewDiff(sent, before, after)
-	rec, rerr := a.st.Audit.Record(ctx, entry)
+	// The remote action already ran. Persist its outcome even if the client left.
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	rec, rerr := a.st.Audit.Record(auditCtx, entry)
 	if rerr != nil {
 		a.log.Error("painel: gravar auditoria", "action", action, "target", target, "err", rerr)
 		if err == nil {

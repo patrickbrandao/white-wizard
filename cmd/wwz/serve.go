@@ -184,7 +184,7 @@ func (f *serveFlags) override(adminPortEnv string) func(*config.Config) {
 }
 
 // restartCheck refuses reloads that change what only a restart can apply:
-// the listen addresses and the store backend. Everything else the server
+// the listen addresses, store backend and Valkey prefix. Everything else the server
 // can serve (server.CheckConfig) is accepted.
 func restartCheck(initial *config.Config) func(*config.Config) error {
 	return func(c *config.Config) error {
@@ -197,6 +197,10 @@ func restartCheck(initial *config.Config) func(*config.Config) error {
 		}
 		if c.Store.Kind != initial.Store.Kind {
 			changed = append(changed, "store.kind")
+		}
+		// Both configs have already gone through config.ApplyDefaults.
+		if initial.Store.Kind == "valkey" && c.Store.Prefix != initial.Store.Prefix {
+			changed = append(changed, "store.prefix")
 		}
 		if len(changed) > 0 {
 			return fmt.Errorf("config: %s cannot change without a restart", strings.Join(changed, ", "))

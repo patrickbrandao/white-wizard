@@ -167,6 +167,7 @@ paths:
         como segredo: depois do merge, `admin.token`, `store.password` ou `keys[].key` igual a
         `"***"` devolve 400.
 
+        Com Valkey, mudar o prefixo efetivo de `store.prefix` (padrão `wwz`) exige reinício e recebe 400.
         Se o resultado não valida, nada é aplicado e a configuração anterior continua valendo (I23).
       requestBody:
         required: false

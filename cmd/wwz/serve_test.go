@@ -528,6 +528,7 @@ func TestRestartCheck(t *testing.T) {
 	}
 	check := restartCheck(base)
 	same, _ := config.Parse(nil)
+	same.Store.Prefix = "unused-in-memory"
 	if err := check(same); err != nil {
 		t.Fatalf("unchanged: %v", err)
 	}
@@ -660,5 +661,45 @@ keys:
 	}
 	if ok != 4 || limited != 6 {
 		t.Fatalf("two instances: %d ok, %d limited; want the shared 4 and 6", ok, limited)
+	}
+}
+
+func TestReloadValkeyPrefix(t *testing.T) {
+	addr, c := testValkeyDB(t)
+	cleanEnv(t)
+	t.Setenv("WWZ_VALKEY_ADDR", addr)
+	path := filepath.Join(t.TempDir(), "wwz.yaml")
+	const original = "store: {read_timeout: 1s, event_stream: true}\n"
+	writeFile(t, path, original)
+	in := startServe(t, "-config", path)
+	endpoint := url(in.a.Admin, "/admin/config")
+	headers := map[string]string{"Content-Type": "application/json"}
+	if code, _, _ := do(t, "POST", endpoint, headers, `{"store":{"prefix":"wwz"},"server":{"seed":42}}`); code != 200 {
+		t.Fatalf("default prefix: %d", code)
+	}
+	writeFile(t, path, strings.Replace(original, "{", "{prefix: next, ", 1))
+	for _, patch := range []string{`{"store":{"prefix":"next"}}`, ""} {
+		code, _, body := do(t, "POST", endpoint, headers, patch)
+		if code != 400 || !strings.Contains(body, "store.prefix") {
+			t.Fatalf("prefix change: %d", code)
+		}
+		if code, _, doc := do(t, "GET", endpoint, nil, ""); code != 200 || !strings.Contains(doc, `"prefix":"wwz"`) || !strings.Contains(doc, `"seed":42`) {
+			t.Fatal("effective config changed")
+		}
+	}
+	for _, prefix := range []string{"wwz", "next"} {
+		if prefix == "next" {
+			in.stop()
+			in = startServe(t, "-config", path)
+		}
+		code, _, _ := do(t, "POST", url(in.a.Data, "/v1/chat/completions"), oaiAuth, `{"model":"wwz-fast","messages":[{"role":"user","content":"hi"}]}`)
+		if code != 200 {
+			t.Fatalf("inference: %d", code)
+		}
+		for _, suffix := range []string{":ent:{key:test-01}", ":ev:stream"} {
+			if n, err := c.Do(t.Context(), c.B().Exists().Key(prefix+suffix).Build()).AsInt64(); err != nil || n != 1 {
+				t.Fatalf("%s%s: %d %v", prefix, suffix, n, err)
+			}
+		}
 	}
 }

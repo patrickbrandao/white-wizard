@@ -192,7 +192,8 @@ O YAML é lido em modo estrito: campo desconhecido é erro com linha e coluna. V
 | --- | --- | --- |
 | `kind` | `memory` | `memory` ou `valkey`; mudar exige restart |
 | `addr` | vazio | Lista `host:porta`; obrigatória com `kind: valkey` |
-| `password`, `cluster`, `prefix` | `""`, `false`, `wwz` | — |
+| `password`, `cluster` | `""`, `false` | — |
+| `prefix` | `wwz` | Com Valkey, mudar o prefixo efetivo exige reinício. Vazio usa o padrão. |
 | `read_timeout` | 5 ms | ≥ 0 |
 | `on_down` | `local` | `allow`, `deny` ou `local` |
 | `local_first` | `false` | Buckets por instância com cota `limit/N` |

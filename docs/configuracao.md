@@ -119,7 +119,8 @@ Estado de limites, bloqueios e eventos ([spec 012](../specs/012-estado-valkey.md
 | --- | --- | --- |
 | `kind` | `memory` | `memory` (uma instância) ou `valkey` (cluster); mudar exige restart |
 | `addr` | vazio | Lista `host:porta`; obrigatória com `kind: valkey` |
-| `password`, `cluster`, `prefix` | `""`, `false`, `wwz` | — |
+| `password`, `cluster` | `""`, `false` | — |
+| `prefix` | `wwz` | Com Valkey, mudar o prefixo efetivo exige reinício. Vazio usa o padrão. |
 | `read_timeout` | 5 ms | ≥ 0 |
 | `on_down` | `local` | `allow`, `deny` ou `local` (o que fazer com o Valkey fora) |
 | `local_first` | `false` | Buckets por instância com cota `limit/N` |
@@ -471,6 +472,6 @@ Latência, erros e `seed`: header `x-wwz-*` > passo de cenário > chave (`keys[]
 
 ## Recarga
 
-`SIGHUP` ou `POST /admin/config` recarregam modelos, perfis e chaves sem derrubar conexões abertas; requisições em andamento terminam com a configuração antiga. Configuração inválida aborta o boot e, na recarga, é recusada por inteiro (a anterior continua). Campos marcados "mudar exige restart" (`server.listen`, `admin.listen`, `store.kind`, `metrics.*`) só valem no boot.
+`SIGHUP` ou `POST /admin/config` recarregam modelos, perfis e chaves sem derrubar conexões abertas; requisições em andamento terminam com a configuração antiga. Configuração inválida aborta o boot e, na recarga, é recusada por inteiro (a anterior continua). Campos marcados "mudar exige restart" (`server.listen`, `admin.listen`, `store.kind`, `store.prefix` com Valkey, `metrics.*`) só valem no boot.
 
 Arquivo de cenário inválido é logado e pulado, salvo com `-validate-on-load` (`WWZ_VALIDATE_ON_LOAD=1`): aí o boot roda as mesmas verificações de `wwz validate` e sai com código 1 em qualquer erro, e a recarga com um cenário inválido é recusada por inteiro. Com a flag ligada, um cenário quebrado no disco bloqueia também as trocas de tier e de política vindas do cluster até ser corrigido.

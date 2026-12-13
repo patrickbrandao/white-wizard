@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -39,14 +40,16 @@ func TestSnapshotPrivate(t *testing.T) {
 	}
 }
 
-// TestSnapshotTmpBlocked: a temporary name that cannot be created (a
-// non-empty directory) fails before VACUUM INTO.
+// TestSnapshotTmpBlocked: a read-only directory fails before VACUUM INTO.
 func TestSnapshotTmpBlocked(t *testing.T) {
 	tmp := t.TempDir()
 	st := seed(t, filepath.Join(tmp, "panel.db"))
 	defer func() { _ = st.Close() }()
 	dir := filepath.Join(tmp, "bk")
-	if err := os.MkdirAll(filepath.Join(dir, "."+Name(day0)+".tmp", "x"), 0o750); err != nil {
+	if os.Geteuid() == 0 {
+		// Root bypasses directory permissions. An oversized name still fails.
+		dir = filepath.Join(tmp, strings.Repeat("x", 1024))
+	} else if err := os.MkdirAll(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Snapshot(context.Background(), st.DB(), dir, day0, 7); err == nil {

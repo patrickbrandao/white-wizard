@@ -738,3 +738,46 @@ func FuzzSafeNext(f *testing.F) {
 		}
 	})
 }
+
+func TestShortSessionSliding(t *testing.T) {
+	for _, ttl := range []time.Duration{20 * time.Second, 30 * time.Second} {
+		t.Run(ttl.String(), func(t *testing.T) {
+			e := newEnv(t, func(c *config.Config, _ *Options) { c.Session.TTL = ttl })
+			e.user("ana", store.RoleViewer, "pw")
+			cookie, _ := e.login("ana", "pw")
+			req := jsonReq(http.MethodGet, "/api/v1/me", nil)
+			req.AddCookie(cookie)
+			raw, _ := e.svc.decodeSigned(cookie.Value)
+			id := store.HashSessionID(raw)
+			seen := e.clk.now()
+			for range 15 {
+				e.clk.add(5 * time.Second)
+				if _, err := e.svc.Authenticate(req); err != nil {
+					t.Fatal(err)
+				}
+				if e.clk.now().Sub(seen) >= ttl/2 {
+					seen = e.clk.now()
+				}
+				sess, err := e.st.Sessions.Get(ctx, id)
+				if err != nil || !sess.LastSeenAt.Equal(seen) || !sess.ExpiresAt.Equal(seen.Add(ttl)) {
+					t.Fatalf("seen %s, expires %s: %v", sess.LastSeenAt, sess.ExpiresAt, err)
+				}
+			}
+			e.clk.add(ttl)
+			if _, err := e.svc.Authenticate(req); !errors.Is(err, ErrUnauthenticated) {
+				t.Fatalf("inactive: %v", err)
+			}
+			cookie, _ = e.login("ana", "pw")
+			raw, _ = e.svc.decodeSigned(cookie.Value)
+			if err := e.st.Sessions.Revoke(ctx, store.HashSessionID(raw)); err != nil {
+				t.Fatal(err)
+			}
+			e.clk.add(ttl / 2)
+			req = jsonReq(http.MethodGet, "/api/v1/me", nil)
+			req.AddCookie(cookie)
+			if _, err := e.svc.Authenticate(req); !errors.Is(err, ErrUnauthenticated) {
+				t.Fatalf("revoked: %v", err)
+			}
+		})
+	}
+}

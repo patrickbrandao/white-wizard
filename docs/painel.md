@@ -29,7 +29,7 @@ Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variá
 | `WWZ_ADMIN_TOKEN` | — | vazio | Bearer do control plane do wwz (o mesmo do `wwz`) |
 | `WWZ_PANEL_PROMETHEUS_URL` | `prometheus.url` | vazio | Base da HTTP API do Prometheus; vazio = gráficos por `/admin/stats` |
 | `WWZ_PANEL_SESSION_KEY` | — | gerada | Chave HMAC do cookie (>= 32 bytes); vazia = gerada no primeiro boot e guardada em `settings` |
-| `WWZ_PANEL_SESSION_TTL` | `session.ttl` | `12h` | Expiração deslizante da sessão |
+| `WWZ_PANEL_SESSION_TTL` | `session.ttl` | `12h` | Expiração deslizante. Renova no primeiro acesso após metade do TTL ou 30 s, o que vier primeiro. O SQLite guarda os instantes em milissegundos. |
 | `WWZ_PANEL_ADMIN_USER` | — | `admin` | Usuário do bootstrap (ADR 0005) |
 | `WWZ_PANEL_ADMIN_PASSWORD` | — | gerada | Senha do bootstrap; vazia = gerada e logada uma única vez. Ignorada quando já há usuários |
 | `WWZ_PANEL_API_TOKEN` | — | vazio | Bearer de automação em `/api/v1` (age como `operator`, auditado como `api-token`); vazio desliga |

@@ -42,8 +42,8 @@ const (
 
 	sessionIDLen = 32
 	csrfLen      = 32
-	// touchEvery limits the sliding-expiration writes to one per session
-	// per interval.
+	// touchEvery caps the interval between sliding-expiration writes.
+	// Short sessions renew after half their TTL.
 	touchEvery = 30 * time.Second
 )
 

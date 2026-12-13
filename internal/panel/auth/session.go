@@ -125,9 +125,9 @@ func (s *Service) Authenticate(r *http.Request) (*Identity, error) {
 	if err != nil {
 		return nil, unauth(err)
 	}
-	// Sliding expiration, written at most once per touchEvery. A failed
-	// write does not invalidate a session that was just found active.
-	if now := s.now(); now.Sub(sess.LastSeenAt) >= touchEvery &&
+	// A failed write does not invalidate a session just found active.
+	interval := min(touchEvery, s.cfg.Session.TTL/2)
+	if now := s.now(); now.Sub(sess.LastSeenAt) >= interval &&
 		s.st.Sessions.Touch(ctx, sess.ID, s.cfg.Session.TTL) == nil {
 		sess.ExpiresAt = now.Add(s.cfg.Session.TTL)
 	}

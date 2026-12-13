@@ -46,6 +46,10 @@ func LockPath(db string) string { return db + ".lock" }
 // temporary file plus rename, then keeps only the newest keep snapshots
 // (<= 0 = DefaultKeep). It returns the snapshot path.
 func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time, keep int) (string, error) {
+	return snapshot(ctx, db, dir, now, keep, os.CreateTemp)
+}
+
+func snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time, keep int, createTemp func(string, string) (*os.File, error)) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("backup: %w", err)
 	}
@@ -54,7 +58,7 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time, keep i
 	// The snapshot holds password hashes and the session key: VACUUM INTO an
 	// empty file created 0600 keeps that mode (SQLite would create it 0644
 	// &^ umask), and the rename carries it to the final name.
-	f, err := os.CreateTemp(dir, "."+name+"-*.tmp")
+	f, err := createTemp(dir, "."+name+"-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("backup: %w", err)
 	}

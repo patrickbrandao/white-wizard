@@ -437,3 +437,37 @@ func TestConcurrentSnapshots(t *testing.T) {
 		t.Fatalf("temporaries: %v", m)
 	}
 }
+
+func TestSnapshotTempErrorsKeepDailyCopy(t *testing.T) {
+	dir := t.TempDir()
+	st := seed(t, filepath.Join(t.TempDir(), "panel.db"))
+	defer func() { _ = st.Close() }()
+	final, err := Snapshot(t.Context(), st.DB(), dir, day0, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, failure := range []string{"create", "close"} {
+		create := func(dir, pattern string) (*os.File, error) {
+			if failure == "create" {
+				return nil, os.ErrPermission
+			}
+			f, err := os.CreateTemp(dir, pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return f, nil
+		}
+		if _, err := snapshot(t.Context(), st.DB(), dir, day0, 7, create); err == nil {
+			t.Fatalf("%s failure ignored", failure)
+		}
+		if err := Verify(t.Context(), final); err != nil {
+			t.Fatal(err)
+		}
+		if left, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(left) != 0 {
+			t.Fatalf("temporaries: %v", left)
+		}
+	}
+}

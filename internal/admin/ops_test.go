@@ -695,7 +695,7 @@ func TestResetRejectsNull(t *testing.T) {
 	for _, tc := range []struct{ route, field string }{
 		{"/admin/reset", "scope"}, {"/admin/entities/key/test-01/reset", "scope"}, {"/admin/conversations/reset", "conversation_id"},
 	} {
-		for _, body := range []string{"null", `{"` + tc.field + `":null}`, `{"unknown":true}`} {
+		for _, body := range []string{"null", `{"` + tc.field + `":null}`, `{"unknown":true}`, `{"` + tc.field + `":1e999}`} {
 			want(t, do(t, s, "POST", tc.route, "application/json", body), 400)
 		}
 	}

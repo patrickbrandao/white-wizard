@@ -241,6 +241,11 @@ func TestResetLimitsWithoutCounterResetter(t *testing.T) {
 	s := newServer(t, fastCfg)
 	s.eng.Store = failStore{Store: limits.NewMemory()}
 	want(t, do(t, s, "POST", "/admin/reset", "application/json", `{"scope":["limits"]}`), 200)
+	s.eng.Store = nil
+	want(t, do(t, s, "POST", "/admin/reset", "application/json", `{"scope":["limits","conversations","metrics"]}`), 200)
+	if s.resetAt.IsZero() {
+		t.Fatal("local reset missing without a store")
+	}
 }
 
 func TestStatsParsingAndAggregation(t *testing.T) {

@@ -3,7 +3,7 @@
 -- reserved output tokens), otpm, actual_output, cost_micro, quota_flag,
 -- month_start, tpm_mode (0 none, 1 token bucket, 2 fixed window), tpd_flag,
 -- kind, id, quota_micro (what the quota windows are debited by; -1 or absent
--- = cost_micro; ADR 0072), day_start, week_start, free_flag (task 258).
+-- = cost_micro; ADR 0072), day_start, week_start, free_flag (task 258), admitted_ms.
 -- Reply: {created, has_credits, credits, requests, since, purchased, spent}
 -- (microdollars, since in ms; README 3.5, ADR 0051).
 local now = n(ARGV[1])
@@ -36,7 +36,8 @@ local function refund(w, len, v)
   local f = redis.call('HMGET', KEYS[3], w .. ':s', w .. ':c')
   if not f[1] then return end
   local s = n(f[1])
-  if now < s or now - s >= len then return end
+  local admitted = n(ARGV[17])
+  if admitted < s or admitted - s >= len or now < s or now - s >= len then return end
   redis.call('HSET', KEYS[3], w .. ':c', maxn(0, n(f[2]) - v))
 end
 if give > 0 then

@@ -50,7 +50,7 @@ func TestTPMReserveAndFinish(t *testing.T) {
 		t.Fatalf("reserve: %+v", d)
 	}
 	// Actual output was 100 → 400 tokens returned.
-	_ = m.Finish(ctx, FinishRequest{Subjects: []Subject{subj(l)}, EstOutputTokens: 500, ActualOutput: 100, Now: now})
+	_ = m.Finish(ctx, FinishRequest{Reservation: d.Reservation, Subjects: []Subject{subj(l)}, EstOutputTokens: 500, ActualOutput: 100, Now: now})
 	d, _ = m.Check(ctx, CheckRequest{Subjects: []Subject{subj(l)}, EstPromptTokens: 700, Now: now})
 	if !d.Allowed {
 		t.Fatalf("should fit after refund: %+v", d)
@@ -70,16 +70,17 @@ func TestBlockBanAndConcurrency(t *testing.T) {
 	if !d.Allowed {
 		t.Fatal("first should pass")
 	}
+	first := d.Reservation
 	d, _ = m.Check(ctx, CheckRequest{Subjects: []Subject{subj(l)}})
 	if d.Allowed || d.LimitName != "concurrency" {
 		t.Fatalf("second should hit concurrency: %+v", d)
 	}
-	_ = m.Finish(ctx, FinishRequest{Subjects: []Subject{subj(l)}})
+	_ = m.Finish(ctx, FinishRequest{Reservation: first, Subjects: []Subject{subj(l)}})
 	d, _ = m.Check(ctx, CheckRequest{Subjects: []Subject{subj(l)}})
 	if !d.Allowed {
 		t.Fatal("after finish should pass")
 	}
-	_ = m.Finish(ctx, FinishRequest{Subjects: []Subject{subj(l)}})
+	_ = m.Finish(ctx, FinishRequest{Reservation: d.Reservation, Subjects: []Subject{subj(l)}})
 	_ = m.Block(ctx, e, "test", time.Hour, "tester")
 	d, _ = m.Check(ctx, CheckRequest{Subjects: []Subject{subj(l)}})
 	if d.Allowed || d.Kind != core.ErrAccountSuspended || d.RetryAfter <= 0 {
@@ -145,7 +146,7 @@ func TestTPDRefundInSameDay(t *testing.T) {
 	if !d.Allowed {
 		t.Fatalf("reserve: %+v", d)
 	}
-	_ = m.Finish(ctx, FinishRequest{Subjects: []Subject{subj(l)}, EstOutputTokens: 500, ActualOutput: 100, Now: now})
+	_ = m.Finish(ctx, FinishRequest{Reservation: d.Reservation, Subjects: []Subject{subj(l)}, EstOutputTokens: 500, ActualOutput: 100, Now: now})
 	d, _ = m.Check(ctx, CheckRequest{Subjects: []Subject{subj(l)}, EstPromptTokens: 800, Now: now})
 	if !d.Allowed {
 		t.Fatalf("800 must fit after the 400 refund: %+v", d)

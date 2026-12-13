@@ -487,6 +487,7 @@ func nextMonth(now time.Time) time.Time { return monthStart(now).AddDate(0, 1, 0
 // ---- check ----
 
 type checkReply struct {
+	applied []valkey.ValkeyMessage
 	allowed bool
 	idx     int
 	limit   string
@@ -528,6 +529,7 @@ func parseCheck(r valkey.ValkeyResult) (checkReply, error) {
 		}
 	}
 	if len(arr) >= 32 {
+		c.applied = arr[32:]
 		for i := range 3 {
 			c.proj[i] = i64(arr[29+i])
 		}
@@ -670,7 +672,15 @@ func (v *Valkey) checkRemote(ctx context.Context, req CheckRequest, now time.Tim
 				st = [10]int64{}
 			}
 		}
-		return v.decision(r, req, now, st, proj), nil
+		d := v.decision(r, req, now, st, proj)
+		if d.Allowed && len(r.applied) == len(req.Subjects) {
+			for i, flag := range r.applied {
+				if i64(flag) == 1 {
+					d.Reservation.take(v, now, req.Subjects[i], req.EstOutputTokens)
+				}
+			}
+		}
+		return d, nil
 	}
 	calls := make([]call, len(req.Subjects))
 	for i, s := range req.Subjects {
@@ -705,7 +715,13 @@ func (v *Valkey) checkRemote(ctx context.Context, req CheckRequest, now time.Tim
 			mergeState(&st, r.st)
 			mergeProject(&proj, r.proj)
 		}
-		return v.decision(replies[0], req, now, st, proj), nil
+		d := v.decision(replies[0], req, now, st, proj)
+		for i, r := range replies {
+			if len(r.applied) == 1 && i64(r.applied[0]) == 1 {
+				d.Reservation.take(v, now, req.Subjects[i], req.EstOutputTokens)
+			}
+		}
+		return d, nil
 	}
 	var rel []call
 	for i, r := range replies {
@@ -832,23 +848,24 @@ func (v *Valkey) decision(r checkReply, req CheckRequest, now time.Time, st [10]
 // nothing has to be written for it.
 func (v *Valkey) finishCall(s Subject, req FinishRequest, now time.Time, ms0 []string) (call, bool) {
 	l := s.Limits
-	give := int64(req.EstOutputTokens - req.ActualOutput)
+	held := req.Reservation.forEntity(v, s.Entity)
+	give := int64(min(held.output, req.EstOutputTokens) - req.ActualOutput)
 	if give < 0 {
 		give = 0
 	}
 	tpmMode := "0"
-	if l.TPM > 0 {
+	if held.tpm {
 		tpmMode = "1"
-		if l.Algorithm == "fixed_window" {
+		if held.fixed {
 			tpmMode = "2"
 		}
 	}
 	tpd := "0"
-	if l.TPD > 0 {
+	if held.tpd {
 		tpd = "1"
 	}
 	conc := "0"
-	if l.Concurrency > 0 {
+	if held.slot {
 		conc = "1"
 	}
 	quota := "0"
@@ -860,13 +877,13 @@ func (v *Valkey) finishCall(s Subject, req FinishRequest, now time.Time, ms0 []s
 		free = "1"
 	}
 	quotaDebit := quota == "1" && req.quotaDebit() > 0
-	if v.lf != nil && conc == "0" && tpmMode == "0" && tpd == "0" && l.OTPM == 0 && req.CostMicroUSD <= 0 && !quotaDebit && free == "0" {
+	if v.lf != nil && l.Concurrency == 0 && l.TPM == 0 && l.TPD == 0 && l.OTPM == 0 && req.CostMicroUSD <= 0 && !quotaDebit && free == "0" {
 		// local_first: nothing in Valkey depends on this request.
 		return call{}, false
 	}
 	k := v.ekeys(s.Entity)
 	keys := []string{k[0], k[1], k[2], k[3], k[4], k[6]}
-	args := []string{ms(now), conc, itoa(give), strconv.Itoa(l.OTPM), strconv.Itoa(req.ActualOutput), itoa(req.CostMicroUSD), quota, ms0[0], tpmMode, tpd, string(s.Entity.Kind), s.Entity.ID, itoa(req.quotaArg()), ms0[1], ms0[2], free}
+	args := []string{ms(now), conc, itoa(give), strconv.Itoa(l.OTPM), strconv.Itoa(req.ActualOutput), itoa(req.CostMicroUSD), quota, ms0[0], tpmMode, tpd, string(s.Entity.Kind), s.Entity.ID, itoa(req.quotaArg()), ms0[1], ms0[2], free, ms(req.Reservation.at)}
 	return scriptCall(luaFinish, keys, args), true
 }
 

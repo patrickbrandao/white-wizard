@@ -10,6 +10,11 @@ import (
 
 func rateLimitCases() []testCase {
 	return []testCase{
+		{"ExemptAfterN", func(t T, s limits.Store) { testExemptFinish(t, s, "after_n") }},
+		{"ExemptWindow", func(t T, s limits.Store) { testExemptFinish(t, s, "window") }},
+		{"RefundMinute", func(t T, s limits.Store) { testLateRefund(t, s, "tpm") }},
+		{"RefundDay", func(t T, s limits.Store) { testLateRefund(t, s, "tpd") }},
+		{"ExemptTokens", testExemptTokens},
 		{"NoLimits", testNoLimits},
 		{"RPSTokenBucket", testRPSTokenBucket},
 		{"RPSBurst", testRPSBurst},
@@ -169,7 +174,7 @@ func testTPMReserveAndRefund(t T, s limits.Store) {
 		t.Fatalf("reserve state: %+v", d.State)
 	}
 	// Only 100 of the 500 reserved output tokens were used: 400 return.
-	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, EstOutputTokens: 500, ActualOutput: 100, ActualPrompt: 100, Status: 200})
+	finish(t, s, limits.FinishRequest{Reservation: d.Reservation, Subjects: subs(ks), Now: now, EstOutputTokens: 500, ActualOutput: 100, ActualPrompt: 100, Status: 200})
 	d = checkAt(t, s, now, 800, ks)
 	mustAllow(t, d, "800 fits after refund")
 	if d.State.TokensRemaining != 0 {
@@ -197,7 +202,7 @@ func testTPMFixedWindowRefund(t T, s limits.Store) {
 	if d.State.TokensRemaining != 400 {
 		t.Fatalf("reserve state: %+v", d.State)
 	}
-	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, EstOutputTokens: 500, ActualOutput: 100, Status: 200})
+	finish(t, s, limits.FinishRequest{Reservation: d.Reservation, Subjects: subs(ks), Now: now, EstOutputTokens: 500, ActualOutput: 100, Status: 200})
 	// spec 010: tpm reserves max_tokens and adjusts at the end, for every algorithm.
 	mustAllow(t, checkAt(t, s, now, 800, ks), "800 fits after refund in fixed window")
 }
@@ -492,5 +497,51 @@ func testInputOutputSum(t T, s limits.Store) {
 	mustDeny(t, d, keyEnt, "itpm", "input larger than itpm")
 	if st := d.State; st.TokensLimit != 900 || st.OutputTokensLimit != 300 || st.OutputTokensRem != 150 {
 		t.Fatalf("summed state on itpm denial: %+v", st)
+	}
+}
+
+func testExemptFinish(t T, s limits.Store, mode string) {
+	now := baseTime()
+	ks := sub(keyEnt, config.Limits{Mode: mode, AfterN: 1, Window: &config.Window{Every: time.Minute, Duration: 10 * time.Second}, Concurrency: 1})
+	as := sub(accountEnt, config.Limits{Concurrency: 2})
+	a := checkAt(t, s, now.Add(-time.Second), 0, ks, as)
+	mustAllow(t, a, "exempt key")
+	b := checkAt(t, s, now, 0, ks, as)
+	mustAllow(t, b, "active key")
+	finish(t, s, limits.FinishRequest{Reservation: a.Reservation, Subjects: subs(ks, as), Now: now, Status: 200})
+	mustDeny(t, checkAt(t, s, now, 0, ks, as), keyEnt, "concurrency", "B still holds the key")
+	mustAllow(t, checkAt(t, s, now, 0, as), "A released its account slot")
+	finish(t, s, limits.FinishRequest{Reservation: b.Reservation, Subjects: subs(ks, as), Now: now, Status: 200})
+	mustAllow(t, checkAt(t, s, now, 0, ks), "B released its key")
+}
+
+func testLateRefund(t T, s limits.Store, unit string) {
+	now := baseTime().Truncate(24 * time.Hour).Add(24 * time.Hour)
+	l := config.Limits{Algorithm: "fixed_window", TPM: 1000}
+	if unit == "tpd" {
+		l.TPM, l.TPD = 0, 1000
+	}
+	ks := sub(keyEnt, l)
+	a := check(t, s, limits.CheckRequest{Subjects: subs(ks), Now: now.Add(-time.Second), EstOutputTokens: 900})
+	mustAllow(t, a, "previous period")
+	mustAllow(t, checkAt(t, s, now, 1000, ks), "new period")
+	finish(t, s, limits.FinishRequest{Reservation: a.Reservation, Subjects: subs(ks), Now: now, EstOutputTokens: 900, ActualOutput: 400})
+	mustDeny(t, checkAt(t, s, now, 1, ks), keyEnt, unit, "new period remains full")
+}
+
+func testExemptTokens(t T, s limits.Store) {
+	now := baseTime()
+	for i, l := range []config.Limits{{TPM: 1000}, {TPM: 1000, Algorithm: "fixed_window"}, {TPD: 1000}} {
+		l.Mode, l.AfterN = "after_n", 1
+		ks := sub([]limits.Entity{keyEnt, key2Ent, accountEnt}[i], l)
+		a := check(t, s, limits.CheckRequest{Subjects: subs(ks), Now: now, EstOutputTokens: 900})
+		mustAllow(t, a, "exempt")
+		mustAllow(t, checkAt(t, s, now, 1000, ks), "active")
+		finish(t, s, limits.FinishRequest{Reservation: a.Reservation, Subjects: subs(ks), Now: now, EstOutputTokens: 900})
+		unit := "tpm"
+		if l.TPD > 0 {
+			unit = "tpd"
+		}
+		mustDeny(t, checkAt(t, s, now, 1, ks), ks.Entity, unit, "no refund for an exempt request")
 	}
 }

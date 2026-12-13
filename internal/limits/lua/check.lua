@@ -38,4 +38,6 @@ local r = { 1, 0, '', 0, 0 }
 for _, v in ipairs(st_reply(nil, ST)) do r[#r + 1] = v end
 r[16], r[17], r[18], r[19] = '', created, fl(reserve), 0
 st_tail(r, nil, P)
+-- One application flag per subject, in request order.
+for i = 1, cnt do r[32 + i] = plans[i].skip and 0 or 1 end
 return r

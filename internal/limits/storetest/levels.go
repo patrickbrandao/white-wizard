@@ -23,14 +23,15 @@ func concurrencyCases() []testCase {
 func testConcurrencySlots(t T, s limits.Store) {
 	now := baseTime()
 	ks := sub(keyEnt, config.Limits{Concurrency: 2})
-	mustAllow(t, checkAt(t, s, now, 0, ks), "slot 1")
+	first := checkAt(t, s, now, 0, ks)
+	mustAllow(t, first, "slot 1")
 	mustAllow(t, checkAt(t, s, now, 0, ks), "slot 2")
 	d := checkAt(t, s, now, 0, ks)
 	mustDeny(t, d, keyEnt, "concurrency", "no slot left")
 	if d.Kind != core.ErrRateLimit || d.Queue || d.RetryAfter <= 0 {
 		t.Fatalf("concurrency reject: %+v", d)
 	}
-	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, Status: 200})
+	finish(t, s, limits.FinishRequest{Reservation: first.Reservation, Subjects: subs(ks), Now: now, Status: 200})
 	mustAllow(t, checkAt(t, s, now, 0, ks), "slot released by Finish")
 	mustDeny(t, checkAt(t, s, now, 0, ks), keyEnt, "concurrency", "full again")
 }
@@ -63,9 +64,10 @@ func testConcurrencyServerError(t T, s limits.Store) {
 	now := baseTime()
 	ks := sub(keyEnt, config.Limits{Concurrency: 1})
 	req := limits.CheckRequest{Subjects: subs(ks), EstPromptTokens: 10, EstOutputTokens: 100, Now: now, RequestID: "req-panic"}
-	mustAllow(t, check(t, s, req), "the only slot")
+	d := check(t, s, req)
+	mustAllow(t, d, "the only slot")
 	mustDeny(t, check(t, s, req), keyEnt, "concurrency", "slot taken")
-	finish(t, s, limits.FinishRequest{Subjects: subs(ks), RequestID: "req-panic", Now: now, EstOutputTokens: 100, Status: 500, ErrorKind: core.ErrServerError})
+	finish(t, s, limits.FinishRequest{Reservation: d.Reservation, Subjects: subs(ks), RequestID: "req-panic", Now: now, EstOutputTokens: 100, Status: 500, ErrorKind: core.ErrServerError})
 	mustAllow(t, check(t, s, req), "slot released by the Finish of a server error")
 }
 
@@ -88,7 +90,7 @@ func testConcurrencyClientGone(t T, s limits.Store) {
 	mustAllow(t, d, "the only slot")
 	mustDeny(t, check(t, s, req), keyEnt, "concurrency", "slot taken")
 	leave()
-	fin := limits.FinishRequest{Subjects: subs(ks), RequestID: "req-gone", Now: now, EstOutputTokens: 100, ActualOutput: 40, CostMicroUSD: 4000, Status: 499, ErrorKind: "client_gone"}
+	fin := limits.FinishRequest{Reservation: d.Reservation, Subjects: subs(ks), RequestID: "req-gone", Now: now, EstOutputTokens: 100, ActualOutput: 40, CostMicroUSD: 4000, Status: 499, ErrorKind: "client_gone"}
 	if err := s.Finish(context.WithoutCancel(reqCtx), fin); err != nil {
 		t.Fatalf("Finish after the client left: %v", err)
 	}

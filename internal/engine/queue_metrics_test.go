@@ -120,6 +120,9 @@ keys:
 	if q := e.M.QueueDepth.Value("openai"); q != 0 {
 		t.Fatalf("queue after: %d", q)
 	}
+	if got := call(t, e, "openai", "/v1/chat/completions", auth, body).StatusCode(); got != 200 {
+		t.Fatalf("queued request did not release its slot: %d", got)
+	}
 	out := exposition(e)
 	if !strings.Contains(out, "# TYPE wwz_queue_depth gauge") || strings.Contains(out, "vllm:") {
 		t.Fatalf("exposition:\n%s", out)

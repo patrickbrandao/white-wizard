@@ -432,6 +432,7 @@ type request struct {
 	// (nil without the header); it goes to fields.input_breakdown (ADR 0032).
 	sentBreakdown *limits.InputBreakdown
 	estOut        int
+	reservation   limits.Reservation
 	stall         *scenario.Stall
 	cutAfter      int
 	finishErrKind core.ErrorKind
@@ -942,6 +943,7 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 		e.finishDenied(ctx, r, dec)
 		return
 	}
+	r.reservation = dec.Reservation
 	// From here on Finish must run: every return below calls it, and a panic
 	// gets it from the deferred call (spec 010).
 	defer e.finishPanicked(ctx, r)
@@ -1812,7 +1814,7 @@ func (e *Engine) finish(ctx context.Context, r *request) {
 			tools = append(tools, tc.Name)
 		}
 	}
-	fr := limits.FinishRequest{Subjects: r.subjects, RequestID: r.req.RequestID, Now: time.Now(), EstOutputTokens: r.estOut, ActualOutput: u.CompletionTokens, ActualPrompt: u.PromptTokens, CachedTokens: u.CachedTokens, ReasoningTokens: u.ReasoningTokens, CostMicroUSD: cost, Status: r.status, ErrorKind: r.finishErrKind, DurationMS: time.Since(r.t0).Milliseconds(), Model: r.eventModel(), Driver: r.in.Driver.Name(), Endpoint: r.endpoint(), TestID: r.testID, Account: r.account(), Key: r.eventKey(), ToolCalls: tools, InputBreakdown: r.sentBreakdown, OnUsage: e.onUsage()}
+	fr := limits.FinishRequest{Subjects: r.subjects, RequestID: r.req.RequestID, Now: time.Now(), EstOutputTokens: r.estOut, Reservation: r.reservation, ActualOutput: u.CompletionTokens, ActualPrompt: u.PromptTokens, CachedTokens: u.CachedTokens, ReasoningTokens: u.ReasoningTokens, CostMicroUSD: cost, Status: r.status, ErrorKind: r.finishErrKind, DurationMS: time.Since(r.t0).Milliseconds(), Model: r.eventModel(), Driver: r.in.Driver.Name(), Endpoint: r.endpoint(), TestID: r.testID, Account: r.account(), Key: r.eventKey(), ToolCalls: tools, InputBreakdown: r.sentBreakdown, OnUsage: e.onUsage()}
 	// The debit follows the driver's billing (ADR 0072): free nothing,
 	// go/go-plus the quota by the allowance, balance the cost.
 	billedFinish(&fr, r.billing)

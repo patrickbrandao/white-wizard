@@ -243,21 +243,57 @@ type CheckRequest struct {
 	RequestID       string
 }
 
+// Reservation travels unchanged from the successful Check to Finish.
+// A retry replaces it. A fallback store cannot settle another store's balances.
+type Reservation struct {
+	origin Store
+	at     time.Time
+	held   []heldLimits
+}
+
+type heldLimits struct {
+	entity                Entity
+	slot, tpm, fixed, tpd bool
+	output                int
+}
+
+func (r *Reservation) take(origin Store, now time.Time, s Subject, output int) {
+	l := s.Limits
+	if l.Concurrency <= 0 && (output <= 0 || l.TPM <= 0 && l.TPD <= 0) {
+		return
+	}
+	r.origin, r.at = origin, now
+	r.held = append(r.held, heldLimits{entity: s.Entity, slot: l.Concurrency > 0, tpm: l.TPM > 0, fixed: l.Algorithm == "fixed_window", tpd: l.TPD > 0, output: output})
+}
+
+func (r Reservation) forEntity(origin Store, e Entity) heldLimits {
+	if r.origin == origin {
+		for _, h := range r.held {
+			if h.entity == e {
+				return h
+			}
+		}
+	}
+	return heldLimits{}
+}
+
 // Decision is the result of Check.
 type Decision struct {
-	Allowed    bool
-	Kind       core.ErrorKind // why not allowed
-	LimitName  string         // rps, rpm, tpm, itpm, otpm, rpd, tpd, concurrency, spend, credits, quota_5h, ...
-	Entity     Entity
-	RetryAfter time.Duration
-	Message    string
-	State      core.RateLimitState
+	Reservation Reservation
+	Allowed     bool
+	Kind        core.ErrorKind // why not allowed
+	LimitName   string         // rps, rpm, tpm, itpm, otpm, rpd, tpd, concurrency, spend, credits, quota_5h, ...
+	Entity      Entity
+	RetryAfter  time.Duration
+	Message     string
+	State       core.RateLimitState
 	// Queue, when true, asks the engine to wait up to RetryAfter then retry.
 	Queue bool
 }
 
 // FinishRequest adjusts counters after the response is done.
 type FinishRequest struct {
+	Reservation     Reservation
 	Subjects        []Subject
 	RequestID       string
 	Now             time.Time

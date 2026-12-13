@@ -794,6 +794,7 @@ func (m *Memory) check(req CheckRequest, now time.Time) Decision {
 			undo = append(undo, func() { r.conc-- })
 		}
 		dec.State = mergeUnits(dec.State, projectUnits(s.Entity, st))
+		dec.Reservation.take(m, now, s, req.EstOutputTokens)
 		admitted = append(admitted, r)
 	}
 	// Requests only count once every level admitted the request.
@@ -811,8 +812,8 @@ func unadd(w *window, n float64) func() { return func() { w.count -= n } }
 
 // refundWindow returns n reserved units to a fixed window, but only while
 // the window that took the reservation is still the current one.
-func refundWindow(w *window, now time.Time, length time.Duration, n float64) {
-	if n <= 0 || now.Sub(w.start) >= length || now.Before(w.start) {
+func refundWindow(w *window, admitted, now time.Time, length time.Duration, n float64) {
+	if n <= 0 || !admitted.Truncate(length).Equal(w.start) || now.Sub(w.start) >= length || now.Before(w.start) {
 		return
 	}
 	w.count = math.Max(0, w.count-n)
@@ -863,21 +864,22 @@ func (m *Memory) finish(req FinishRequest, now time.Time) []entUsage {
 			usage = append(usage, entUsage{s.Entity, r.view(now).Usage(now)})
 		}
 		l := s.Limits
-		if l.Concurrency > 0 && r.conc > 0 {
+		held := req.Reservation.forEntity(m, s.Entity)
+		if held.slot && r.conc > 0 {
 			r.conc--
 		}
 		// Return unused reserved output tokens (spec 010: tpm reserves
 		// max_tokens and adjusts at the end, for every algorithm).
-		diff := float64(req.EstOutputTokens - req.ActualOutput)
-		if l.TPM > 0 && diff > 0 {
-			if l.Algorithm == "fixed_window" {
-				refundWindow(&r.tpmWin, now, time.Minute, diff)
+		diff := float64(min(held.output, req.EstOutputTokens) - req.ActualOutput)
+		if held.tpm && diff > 0 {
+			if held.fixed {
+				refundWindow(&r.tpmWin, req.Reservation.at, now, time.Minute, diff)
 			} else {
 				r.tpm.give(diff)
 			}
 		}
-		if l.TPD > 0 {
-			refundWindow(&r.tpd, now, 24*time.Hour, diff)
+		if held.tpd {
+			refundWindow(&r.tpd, req.Reservation.at, now, 24*time.Hour, diff)
 		}
 		if l.OTPM > 0 {
 			// Always debit what was generated (spec 010): the balance may go

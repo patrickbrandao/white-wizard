@@ -26,7 +26,7 @@ func TestFinishQuotaArgs(t *testing.T) {
 	} {
 		c.req.Model = "x:free"
 		cl, ok := v.finishCall(s, c.req, now, ms0)
-		if !ok || len(cl.args) != 16 {
+		if !ok || len(cl.args) != 17 {
 			t.Fatalf("%s: call %v %v", c.name, ok, cl.args)
 		}
 		if cl.args[12] != c.want || cl.args[6] != "1" {

@@ -286,7 +286,8 @@ func testResetCounters(t T, s limits.Store) {
 	ctx := context.Background()
 	now := baseTime()
 	ks := sub(keyEnt, config.Limits{RPM: 1, Concurrency: 1})
-	mustAllow(t, checkAt(t, s, now, 0, ks), "first (holds the slot)")
+	first := checkAt(t, s, now, 0, ks)
+	mustAllow(t, first, "first (holds the slot)")
 	finish(t, s, limits.FinishRequest{Subjects: subs(sub(key2Ent, config.Limits{})), Now: now, CostMicroUSD: 1_000_000, Status: 200})
 	must(t, s.Block(ctx, accountEnt, "r", 0, "admin"))
 	_, err := s.Strike(ctx, accountEnt, "s", time.Hour)
@@ -306,7 +307,7 @@ func testResetCounters(t T, s limits.Store) {
 	}
 	// The rpm window is cleared, but the in-flight slot is kept.
 	mustDeny(t, checkAt(t, s, now, 0, ks), keyEnt, "concurrency", "in-flight slot kept")
-	finish(t, s, limits.FinishRequest{Subjects: subs(ks), Now: now, Status: 200})
+	finish(t, s, limits.FinishRequest{Reservation: first.Reservation, Subjects: subs(ks), Now: now, Status: 200})
 	mustAllow(t, checkAt(t, s, now, 0, ks), "rpm window was reset and slot released")
 }
 
@@ -528,7 +529,7 @@ func testParallelConcurrency(t T, s limits.Store) {
 				// really contended.
 				time.Sleep(50 * time.Microsecond)
 				inflight.Add(-1)
-				if err := s.Finish(ctx, limits.FinishRequest{Subjects: subs(ks), Now: now, Status: 200}); err != nil {
+				if err := s.Finish(ctx, limits.FinishRequest{Reservation: d.Reservation, Subjects: subs(ks), Now: now, Status: 200}); err != nil {
 					errs <- err
 					return
 				}

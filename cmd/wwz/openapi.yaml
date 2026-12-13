@@ -744,7 +744,7 @@ paths:
       summary: Zera o estado de conversas de cenário
       description: |
         Zera contadores de passo e de tentativas (`fail_first`) de uma conversa
-        (`x-wwz-conversation-id` ou hash da 1.ª mensagem, I11). Sem `conversation_id` zera todas.
+        (`x-wwz-conversation-id` ou hash da 1.ª mensagem, I11). Sem corpo ou com `{}`, zera todas. Corpo ou campo `null` é inválido (400).
       requestBody:
         required: false
         content:

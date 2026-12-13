@@ -563,6 +563,14 @@ func TestResilienceAndConversations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for i, body := range []string{`null`, `{"conversation_id":null}`, `{"conversation_id":42}`} {
+		want(t, do(t, s, "POST", "/admin/conversations/reset", "application/json", body), 400)
+		for _, c := range []string{"c1", "c2"} {
+			if n, err := s.eng.Store.Attempts(ctx, c, "s", time.Hour); err != nil || n != i+2 {
+				t.Fatalf("after %s: %s attempts = %d, %v", body, c, n, err)
+			}
+		}
+	}
 	r = do(t, s, "POST", "/admin/conversations/reset", "application/json", `{"conversation_id":"c1"}`)
 	want(t, r, 200)
 	if strings.TrimSpace(string(r.body)) != `{"reset":1}` {
@@ -571,10 +579,21 @@ func TestResilienceAndConversations(t *testing.T) {
 	if n, _ := s.eng.Store.Attempts(ctx, "c1", "s", time.Hour); n != 1 {
 		t.Fatalf("c1 not reset: %d", n)
 	}
+	if n, err := s.eng.Store.Attempts(ctx, "c2", "s", time.Hour); err != nil || n != 5 {
+		t.Fatalf("c2 changed: %d %v", n, err)
+	}
 	r = do(t, s, "POST", "/admin/conversations/reset", "", "")
 	want(t, r, 200)
 	if strings.TrimSpace(string(r.body)) != `{"reset":2}` {
 		t.Fatalf("reset all: %s", r.body)
+	}
+	if _, err := s.eng.Store.Attempts(ctx, "c1", "s", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	r = do(t, s, "POST", "/admin/conversations/reset", "application/json", "{}")
+	want(t, r, 200)
+	if strings.TrimSpace(string(r.body)) != `{"reset":1}` {
+		t.Fatalf("reset {}: %s", r.body)
 	}
 	want(t, do(t, s, "POST", "/admin/conversations/reset", "application/json", `{"conversation_id":""}`), 400)
 	want(t, do(t, s, "POST", "/admin/conversations/reset", "application/json", `{"x":1}`), 400)

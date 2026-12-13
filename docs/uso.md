@@ -404,7 +404,7 @@ Control plane em `admin.listen` (padrão `:9000`; `18001` no compose). Com `WWZ_
 | `POST /admin/entities/{tipo}/{id}/{block,unblock,ban,unban,credits,tier,reset}` | Ações de operador |
 | `POST /admin/leak` | Simula chave vazada: bane a chave e bloqueia a conta |
 | `GET /admin/resilience` | Relatório de resiliência do cliente por `X-Test-Id` |
-| `POST /admin/conversations/reset` | Zera as tentativas (`attempts`) dos cenários |
+| `POST /admin/conversations/reset` | Zera as tentativas de uma conversa com `conversation_id` não vazio. Sem corpo ou com `{}`, zera todas. `null` é inválido |
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' $A/admin/config          # 401 sem token

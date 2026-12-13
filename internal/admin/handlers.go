@@ -908,20 +908,23 @@ func (s *Server) getResilience(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resetConversations(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ConversationID *string `json:"conversation_id"`
-	}
+	req := &struct {
+		ConversationID json.RawMessage `json:"conversation_id"`
+	}{}
 	if _, err := decodeJSON(r, &req); err != nil {
 		invalid(w, "invalid body", err.Error())
 		return
 	}
-	id := ""
+	if req == nil {
+		invalid(w, "expected an object")
+		return
+	}
+	var id string
 	if req.ConversationID != nil {
-		if *req.ConversationID == "" {
-			invalid(w, "conversation_id must not be empty")
+		if err := json.Unmarshal(req.ConversationID, &id); err != nil || id == "" {
+			invalid(w, "conversation_id must be a non-empty string")
 			return
 		}
-		id = *req.ConversationID
 	}
 	n := 0
 	if cr, ok := s.eng.Store.(limits.ConversationResetter); ok {

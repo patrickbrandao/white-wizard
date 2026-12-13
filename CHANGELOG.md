@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- Resets do admin e do painel recusam corpo ou seletor nulo antes de aplicar os padrões (task 460).
 - Backups simultâneos do painel usam temporários exclusivos 0600 e publicam a cópia diária por rename atômico (task 459).
 - A finalização libera apenas as vagas e os saldos da admissão correspondente, respeitando isenções e viradas de janela (task 458).
 - TPM e TPD só devolvem a saída reservada pelo driver, inclusive em caso de erro (task 457).

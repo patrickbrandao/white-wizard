@@ -210,12 +210,15 @@ func decodeAction(action string, body []byte) (ActionRequest, error) {
 		USD      *float64        `json:"usd"`
 		AddUSD   *float64        `json:"add_usd"`
 		Tier     json.RawMessage `json:"tier"`
-		Scope    *[]string       `json:"scope"`
+		Scope    json.RawMessage `json:"scope"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
 		return req, invalid("corpo JSON inválido", err.Error())
+	}
+	if action == ActionReset && bytes.Equal(bytes.TrimSpace(body), []byte("null")) {
+		return req, invalid("corpo de reset nulo")
 	}
 	allowed := actionFields[action]
 	for name, set := range map[string]bool{
@@ -243,10 +246,12 @@ func decodeAction(action string, body []byte) (ActionRequest, error) {
 		}
 	}
 	if in.Scope != nil {
-		if err := checkScope(*in.Scope); err != nil {
+		if err := json.Unmarshal(in.Scope, &req.Scope); err != nil {
+			return req, invalid("scope inválido", err.Error())
+		}
+		if err := checkScope(req.Scope); err != nil {
 			return req, err
 		}
-		req.Scope = *in.Scope
 	}
 	return req, nil
 }

@@ -290,7 +290,7 @@ Cada ação do painel chama uma rota de `cmd/wwz/openapi.yaml` e grava `audit` c
 | forgive (perdoar strikes) | `POST /admin/entities/{tipo}/{id}/reset` com `{"scope": ["strikes"]}` (ADR 0025) |
 | leak (marcar chave vazada) | `POST /admin/leak` |
 | tier | `POST /admin/entities/{tipo}/{id}/tier` (ADR 0025); `tipo = key` é resolvido para a conta da chave e a resposta é o estado da conta (ADR 0051) |
-| reset (zerar contadores da entidade) | `POST /admin/entities/{tipo}/{id}/reset` (corpo vazio = `{"scope": ["counters"]}`, ADR 0025) |
+| reset (zerar contadores da entidade) | `POST /admin/entities/{tipo}/{id}/reset` (corpo vazio = `{"scope": ["counters"]}`, corpo ou `scope` nulo = 400, ADR 0025) |
 | Ligar/desligar injeção por driver ou modelo | `POST /admin/config` (merge patch em `models.<id>.errors` ou no perfil) |
 | Disparar/parar caos | `POST /admin/chaos`, `DELETE /admin/chaos` |
 | Carregar/remover cenário | `POST /admin/scenarios` (YAML), `DELETE /admin/scenarios?name=` |

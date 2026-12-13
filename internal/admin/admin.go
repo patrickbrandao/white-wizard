@@ -5,6 +5,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -332,6 +333,32 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // readBody reads at most maxBody bytes.
 func readBody(r *http.Request) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+}
+
+// Reset selectors are optional but never nullable. Check every occurrence
+// before decoding into a pointer or slice, where null would look omitted.
+func decodeReset(r *http.Request, v any) error {
+	var raw json.RawMessage
+	present, err := decodeJSON(r, &raw)
+	if err != nil || !present {
+		return err
+	}
+	scan := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		tok, err := scan.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if tok == nil {
+			return errors.New("reset body and selectors must not be null")
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
 }
 
 // decodeJSON decodes an optional JSON body strictly (unknown fields fail).

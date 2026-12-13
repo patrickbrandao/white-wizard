@@ -753,7 +753,7 @@ func (s *Server) resetEntity(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Scope *[]string `json:"scope"`
 	}
-	if _, err := decodeJSON(r, &req); err != nil {
+	if err := decodeReset(r, &req); err != nil {
 		invalid(w, "invalid body", err.Error())
 		return
 	}
@@ -911,7 +911,7 @@ func (s *Server) resetConversations(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ConversationID *string `json:"conversation_id"`
 	}
-	if _, err := decodeJSON(r, &req); err != nil {
+	if err := decodeReset(r, &req); err != nil {
 		invalid(w, "invalid body", err.Error())
 		return
 	}

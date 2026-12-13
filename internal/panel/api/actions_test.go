@@ -203,3 +203,11 @@ func TestActionUpstreamAndAuditFailures(t *testing.T) {
 		t.Fatalf("erro do admin e da auditoria: %d %s", r.code, r.body)
 	}
 }
+
+func TestDecodeResetRejectsNull(t *testing.T) {
+	for _, body := range []string{"null", `{"scope":null}`} {
+		if _, err := decodeAction(ActionReset, []byte(body)); err == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}

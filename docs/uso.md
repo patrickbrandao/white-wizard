@@ -406,6 +406,8 @@ Control plane em `admin.listen` (padrão `:9000`; `18001` no compose). Com `WWZ_
 | `GET /admin/resilience` | Relatório de resiliência do cliente por `X-Test-Id` |
 | `POST /admin/conversations/reset` | Zera as tentativas (`attempts`) dos cenários |
 
+Nos resets, corpo ausente ou `{}` usa o padrão da rota. Corpo `null`, `{"scope":null}` ou `{"conversation_id":null}` recebe 400 sem efeito. Para zerar uma conversa, envie por exemplo `{"conversation_id":"c1"}`.
+
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' $A/admin/config          # 401 sem token
 curl -s $A/admin/config -H "$T" -H 'content-type: application/json' \

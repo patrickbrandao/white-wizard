@@ -412,7 +412,7 @@ var resetScopes = map[string]bool{"limits": true, "metrics": true, "requests": t
 
 func (s *Server) postReset(w http.ResponseWriter, r *http.Request) {
 	var req ResetRequest
-	if _, err := decodeJSON(r, &req); err != nil {
+	if err := decodeReset(r, &req); err != nil {
 		invalid(w, "invalid body", err.Error())
 		return
 	}

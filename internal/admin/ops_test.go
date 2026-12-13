@@ -682,3 +682,33 @@ func TestDurationJSON(t *testing.T) {
 		t.Fatal("number must fail")
 	}
 }
+
+func TestResetRejectsNull(t *testing.T) {
+	s := newServer(t, fastCfg)
+	ctx := t.Context()
+	chat(t, s.eng, nil)
+	for _, id := range []string{"c1", "c2"} {
+		if _, err := s.eng.Store.Attempts(ctx, id, "s", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ route, field string }{
+		{"/admin/reset", "scope"}, {"/admin/entities/key/test-01/reset", "scope"}, {"/admin/conversations/reset", "conversation_id"},
+	} {
+		for _, body := range []string{"null", `{"` + tc.field + `":null}`, `{"unknown":true}`} {
+			want(t, do(t, s, "POST", tc.route, "application/json", body), 400)
+		}
+	}
+	for _, id := range []string{"c1", "c2"} {
+		if n, err := s.eng.Store.Attempts(ctx, id, "s", time.Hour); err != nil || n != 2 {
+			t.Fatalf("%s: %d %v", id, n, err)
+		}
+	}
+	st, err := s.eng.Store.Get(ctx, limits.Entity{Kind: limits.KindKey, ID: "test-01"})
+	if err != nil || st.Requests != 1 || !s.resetAt.IsZero() {
+		t.Fatalf("reset applied: count %d, reset %v, error %v", st.Requests, s.resetAt, err)
+	}
+	for _, path := range []string{"/admin/reset", "/admin/entities/key/test-01/reset", "/admin/conversations/reset"} {
+		want(t, do(t, s, "POST", path, "application/json", "{}"), 200)
+	}
+}

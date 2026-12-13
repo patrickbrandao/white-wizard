@@ -366,7 +366,9 @@ paths:
       summary: Série temporal de uso de um grupo
       description: |
         "Ver série temporal" da tela de uso: requisições, tokens e gasto de um valor de `group`
-        ao longo de `window`, em 60 pontos. Mesmas fontes de `GET /api/v1/usage`.
+        ao longo de `window`, em 60 pontos alinhados pelo início do intervalo. O Prometheus
+        avalia `increase` no fim do intervalo. Lacunas ficam com valor `null`. Em erro de
+        consulta, todas as séries usam eventos. O custo sempre vem dos eventos.
       x-wwz-role: viewer
       parameters:
         - name: group
@@ -1455,9 +1457,11 @@ components:
         step_s: { type: number }
         points:
           type: object
-          description: Chave = `requests`, `prompt_tokens`, `output_tokens`, `cost_usd`.
+          required: [requests, prompt_tokens, output_tokens, cost_usd]
           additionalProperties:
             type: array
+            minItems: 60
+            maxItems: 60
             items: { $ref: '#/components/schemas/Point' }
 
     EntityKind:

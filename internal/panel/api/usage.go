@@ -312,16 +312,24 @@ func (a *API) promSeries(ctx context.Context, q UsageQuery, start, end time.Time
 		"prompt_tokens": "sum(increase(wwz_tokens_total" + m(`kind="prompt"`) + rng + "))",
 		"output_tokens": "sum(increase(wwz_tokens_total" + m(`kind=~"completion|reasoning"`) + rng + "))",
 	}
-	got := map[string][]Point{}
+	// Evaluate increase at the end of each bucket. Keep the event grid
+	// untouched until all three queries succeed.
+	got := make(map[string]map[float64]*float64)
 	for _, k := range seriesKeys[:3] {
-		series, err := a.prom.QueryRange(ctx, queries[k], start, end, step)
+		series, err := a.prom.QueryRange(ctx, queries[k], start.Add(step), end, step)
 		if err != nil {
 			return err
 		}
-		got[k] = sumSeries(series, 1)
+		values := make(map[float64]*float64)
+		for _, p := range sumSeries(series, 1) {
+			values[*p[0]-step.Seconds()] = p[1]
+		}
+		got[k] = values
 	}
-	for k, v := range got {
-		pts[k] = v
+	for k, values := range got {
+		for i, p := range pts[k] {
+			pts[k][i][1] = values[*p[0]] // missing sample = null, not zero
+		}
 	}
 	return nil
 }

@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/patrickbrandao/white-wizard/internal/limits"
+	"github.com/patrickbrandao/white-wizard/internal/panel/source"
 	"github.com/patrickbrandao/white-wizard/internal/panel/store"
 )
 
@@ -167,6 +170,44 @@ func TestActionValidation(t *testing.T) {
 	}
 	if n, _ := e.st.Audit.Query(ctx, store.AuditFilter{Result: store.ResultError}); len(n) != 0 {
 		t.Fatalf("validação gravou auditoria: %+v", n)
+	}
+}
+
+type cancelAfterAction struct {
+	cancel context.CancelFunc
+	status int
+}
+
+func (c cancelAfterAction) RoundTrip(r *http.Request) (*http.Response, error) {
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		status = c.status
+		c.cancel()
+		if r.Context().Err() == nil {
+			return nil, context.DeadlineExceeded
+		}
+	}
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"status":"active"}`))}, nil
+}
+
+func TestAuditAfterCancellation(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			e := newEnv(t)
+			reqCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			e.api.admin = source.NewAdmin("http://admin.test", "", &http.Client{Transport: cancelAfterAction{cancel, status}})
+			res, err := e.api.Act(reqCtx, Actor{Name: "op", Role: store.RoleOperator}, ActionUnblock,
+				limits.Entity{Kind: limits.KindKey, ID: "k"}, ActionRequest{})
+			row, diff := lastAudit(t, e)
+			if status == http.StatusOK {
+				if err != nil || res.AuditID != row.ID || row.Result != store.ResultOK || diff.After == nil {
+					t.Fatalf("success: %+v %v", row, err)
+				}
+			} else if err == nil || row.Result != store.ResultError || row.Error == "" || diff.After != nil {
+				t.Fatalf("failure: %+v %v", row, err)
+			}
+		})
 	}
 }
 

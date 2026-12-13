@@ -7,6 +7,8 @@ wwz-panel serve                       # lê WWZ_PANEL_* e, se existir, o panel.y
 wwz-panel serve --config panel.yaml --listen :8100
 ```
 
+As chamadas ao admin podem ser canceladas pela desconexão do cliente. O painel ainda tenta registrar o resultado da ação no SQLite com prazo próprio de 5 s.
+
 ## Configuração por ambiente
 
 Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variáveis são opcionais; as que guardam segredo não têm campo no YAML.

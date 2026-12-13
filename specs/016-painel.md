@@ -281,7 +281,7 @@ Falha de uma fonte não derruba o painel: a API responde 502 com o envelope de e
 
 ### Ações e mapeamento para a API admin
 
-Cada ação do painel chama uma rota de `cmd/wwz/openapi.yaml` e grava `audit` com `diff.before` (estado da entidade antes, via `GET`), `diff.request` e `diff.after` (resposta). Erro do admin vira `result = 'error'` e a API do painel responde 502 (ou repassa 400/404).
+Cada ação do painel chama uma rota de `cmd/wwz/openapi.yaml` e grava `audit` com `diff.before` (estado da entidade antes, via `GET`), `diff.request` e `diff.after` (resposta). Erro do admin vira `result = 'error'` e a API do painel responde 502 (ou repassa 400/404). As chamadas ao admin seguem o cancelamento HTTP. A gravação local da auditoria de sucesso ou erro tem prazo próprio de 5 s e continua após desconexão.
 
 | Ação do painel | Rota do wwz |
 | --- | --- |

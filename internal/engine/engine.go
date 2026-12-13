@@ -884,12 +884,11 @@ func (e *Engine) Handle(ctx context.Context, in Input, w core.ResponseWriter) {
 			r.subjects = append(r.subjects, fs)
 		}
 	}
-	est := r.estimateOutput()
-	r.estOut = est
-	reserve := est
+	reserve := r.estimateOutput()
 	if drv.LimitPolicy().TPMReserve == "none" {
 		reserve = 0
 	}
+	r.estOut = reserve
 	// The prompt cache is read before Check: the cached tokens enter the
 	// itpm reservation (cache/valkey/README.md 2.4).
 	e.promptCacheLookup(sctx, r)

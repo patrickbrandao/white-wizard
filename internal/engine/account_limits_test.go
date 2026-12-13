@@ -140,3 +140,25 @@ keys:
 		t.Errorf("output tokens limit %q, want the account's 1000", h["anthropic-ratelimit-output-tokens-limit"])
 	}
 }
+
+func TestFinishUsesDriverReservation(t *testing.T) {
+	for _, tc := range chaosDialects {
+		reserve := 0
+		if tc.driver == "openai" {
+			reserve = 200
+		}
+		for _, test := range []struct{ rate, status int }{{0, 200}, {100, 500}} {
+			e := newEngine(t, chaosMatrixCfg(test.rate, "server_error", ""))
+			fc := &finishCounter{Store: e.Store}
+			e.Store = fc
+			w := call(t, e, tc.driver, tc.path, tc.headers, `{"model":"m-chaos","max_tokens":200,"messages":[{"role":"user","content":"x"}]}`)
+			fs := fc.take()
+			if w.StatusCode() != test.status || len(fs) != 1 {
+				t.Fatalf("%s: status %d, finishes %d", tc.driver, w.StatusCode(), len(fs))
+			}
+			if got := fs[0].EstOutputTokens; got != reserve {
+				t.Errorf("%s status %d: reserved %d, want %d", tc.driver, test.status, got, reserve)
+			}
+		}
+	}
+}

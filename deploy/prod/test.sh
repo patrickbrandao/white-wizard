@@ -148,6 +148,29 @@ if WWZ_PROD_ROOT="$TMP/root" "$DEPLOY" _render 2>/dev/null; then
 else
 	bad "render das configs"
 fi
+# A alteração de um YAML e sua reversão devem mudar só o serviço correspondente.
+config_revisions() (
+	set -e
+	local root="$TMP/root" file="$TMP/root/config/perfeito.yaml"
+	rendered_services() {
+	docker compose --project-directory "$HERE" -f "$HERE/docker-compose.yml" --env-file "$HERE/.env.example" --env-file "$root/run/revisions.env" config --format json |
+	jq -eS '.services | with_entries(select(.value.environment.WWZ_CONFIG)) | map_values(.environment.WWZ_CONFIG_REVISION) | select(length==8 and all(.[]; length>0))'
+	}
+	rendered_services >"$TMP/initial" || exit 1
+	cp "$file" "$TMP/original"
+	echo '# revisão local' >>"$file"
+	WWZ_PROD_ROOT="$root" "$DEPLOY" _render || exit 1
+	rendered_services >"$TMP/changed"
+	jq -en --slurpfile a "$TMP/initial" --slurpfile b "$TMP/changed" '[$a[0] | keys[] | select($a[0][.] != $b[0][.])] == ["wwz-openai-perfeito"]' >/dev/null || exit 1
+	WWZ_PROD_ROOT="$root" "$DEPLOY" _render || exit 1
+	rendered_services | cmp -s - "$TMP/changed" || exit 1
+	cp "$TMP/original" "$file"
+	WWZ_PROD_ROOT="$root" "$DEPLOY" _render || exit 1
+	rendered_services | cmp -s - "$TMP/initial"
+)
+if [[ -s $TMP/c.json ]]; then
+	check "revisões por serviço no Compose, repetição e reversão" config_revisions
+fi
 for f in "$TMP"/root/run/config/*.yaml; do
 	n="$(basename "$f")"
 	if [[ -x $WWZ ]] && "$WWZ" validate -config "$f" >"$TMP/v.out" 2>&1; then
@@ -371,6 +394,9 @@ check "remote_self leva os WWZ_HOST_* e o IP público, e a guarda aceita" \
 	test "$(self_accept none | grep -c 'WWZ_HOST_INFERENCIA=wwz.example.com WWZ_HOST_ADMIN=admin-wwz.example.com WWZ_HOST_PANEL=panel-wwz.example.com WWZ_HOST_GRAFANA=grafana-wwz.example.com WWZ_PROD_PUBLIC_IP=203.0.113.10 WWZ_PROD_ROOT=/opt/white-wizard ')" = 1
 check "ssh vai ao destino e à porta de autor.env.example" \
 	grep -q -- '-p 22 .*root@prod.example.com' <(self_accept none)
+check "up usa as revisões renderizadas antes de esperar pela saúde" \
+	grep -q -- '--env-file /opt/white-wizard/run/revisions.env .* up -d --wait' \
+	<(WWZ_PROD_SOURCE_ONLY=1 bash -c 'source "$1"; ssh() { echo "$@"; }; compose_remote up -d --wait' _ "$DEPLOY" </dev/null 2>/dev/null)
 check "compose_remote leva os WWZ_HOST_* no ambiente do comando" \
 	grep -q 'cd /opt/white-wizard && WWZ_HOST_INFERENCIA=wwz.example.com .* docker compose -p wwz ' \
 	<(WWZ_PROD_SOURCE_ONLY=1 bash -c 'source "$1"; ssh() { echo "$@"; }; compose_remote ps' _ "$DEPLOY" </dev/null 2>/dev/null)

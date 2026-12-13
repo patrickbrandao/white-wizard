@@ -5,7 +5,7 @@
 # WWZ_HOST_PANEL e WWZ_HOST_GRAFANA vêm de autor/prod.env, fora do git, e o
 # prod-deploy.sh os grava no .env do servidor (credentials e up).
 #
-#   docker compose -p wwz --env-file .env --env-file images.env up -d --wait
+#   docker compose -p wwz --env-file .env --env-file images.env --env-file run/revisions.env up -d --wait
 #
 # Só recursos `wwz*` (containers, volumes, rede wwz-internal); a rede externa
 # network_public é do Traefik e só é conectada, nunca criada nem alterada.
@@ -49,6 +49,9 @@ services:
   # 8000: OpenAI perfeito.
   wwz-openai-perfeito:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_PERFEITO:-}"
     container_name: wwz-openai-perfeito
     networks:
       internal: {ipv4_address: 198.18.128.11}
@@ -59,6 +62,9 @@ services:
   # 8001: 20% de erros variados.
   wwz-falhas-20pct:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_FALHAS_20PCT:-}"
     container_name: wwz-falhas-20pct
     networks:
       internal: {ipv4_address: 198.18.128.12}
@@ -69,6 +75,9 @@ services:
   # 8002: latência intermitente (cauda pesada).
   wwz-latencia-intermitente:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_LATENCIA_INTERMITENTE:-}"
     container_name: wwz-latencia-intermitente
     networks:
       internal: {ipv4_address: 198.18.128.13}
@@ -79,6 +88,9 @@ services:
   # 8003: indisponibilidade por janelas.
   wwz-indisponibilidade:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_INDISPONIBILIDADE:-}"
     container_name: wwz-indisponibilidade
     networks:
       internal: {ipv4_address: 198.18.128.14}
@@ -89,6 +101,9 @@ services:
   # 8004: Anthropic (e 8008 em TCP para o modo estrito em /claude-code).
   wwz-anthropic:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_ANTHROPIC:-}"
     container_name: wwz-anthropic
     networks:
       internal: {ipv4_address: 198.18.128.15}
@@ -99,6 +114,9 @@ services:
   # 8005: OpenRouter.
   wwz-openrouter:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_OPENROUTER:-}"
     container_name: wwz-openrouter
     networks:
       internal: {ipv4_address: 198.18.128.16}
@@ -109,6 +127,9 @@ services:
   # 8006: OpenCode Go.
   wwz-opencode:
     <<: *role
+    environment:
+      <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_OPENCODE:-}"
     container_name: wwz-opencode
     networks:
       internal: {ipv4_address: 198.18.128.17}
@@ -123,6 +144,7 @@ services:
     container_name: wwz-admin
     environment:
       <<: *role-env
+      WWZ_CONFIG_REVISION: "${WWZ_REV_TODOS:-}"
       WWZ_STORE: valkey
       WWZ_VALKEY_ADDR: wwz-valkey:6379
     volumes: ["${WWZ_CONFIG_DIR:-./run/config}/todos.yaml:/etc/wwz/wwz.yaml:ro"]

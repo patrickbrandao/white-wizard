@@ -165,10 +165,11 @@ remote_self() {
 # padrão e o ambiente vence o --env-file), então status e down funcionam mesmo
 # com um .env anterior a eles; `credentials` e `up` os gravam no .env (_hosts).
 compose_remote() {
-	local k hosts=""
+	local k hosts="" revisions=""
+	if [[ $1 == up ]]; then revisions="--env-file $REMOTE_ROOT/run/revisions.env "; fi
 	need_target
 	for k in $HOST_VARS; do hosts+="$k=${!k} "; done
-	remote "cd $REMOTE_ROOT && ${hosts}docker compose -p $PROJECT --env-file $REMOTE_ROOT/.env --env-file $REMOTE_ROOT/images.env -f $REMOTE_ROOT/docker-compose.yml $*"
+	remote "cd $REMOTE_ROOT && ${hosts}docker compose -p $PROJECT --env-file $REMOTE_ROOT/.env --env-file $REMOTE_ROOT/images.env ${revisions}-f $REMOTE_ROOT/docker-compose.yml $*"
 }
 
 # ---------------------------------------------------------------- build
@@ -357,7 +358,7 @@ _credentials() {
 # configs que o usam (WWZ_OAUTH_KEY: anthropic.yaml e todos.yaml).
 _render() {
 	umask 077
-	local env="$ROOT/.env" f out content name v pat d n=0
+	local env="$ROOT/.env" f out content name v pat d n=0 tmp key digest revisions=""
 	[[ -f $env ]] || die "$env ausente; rode credentials antes"
 	mkdir -p "$ROOT/run/config"
 	for f in "$ROOT"/config/*.yaml; do
@@ -377,13 +378,25 @@ _render() {
 		done
 		[[ $content != *'${WWZ_'* ]] || die "$(basename "$f"): placeholder \${WWZ_...} sem valor"
 		out="$ROOT/run/config/$(basename "$f")"
-		rm -f "$out"
-		printf '%s\n' "$content" >"$out"
-		chmod 400 "$out"
-		# A imagem roda como nonroot (65532); em teste local o chown é ignorado.
-		chown 65532:65532 "$out" 2>/dev/null || true
+		tmp=$(mktemp "$out.XXXXXXXX")
+		printf '%s\n' "$content" >"$tmp"
+		digest=$(sha256_of "$tmp")
+		key=$(basename "$f" .yaml | tr '[:lower:]-' '[:upper:]_')
+		revisions+="WWZ_REV_$key=$digest"$'\n'
+		# Preserve a montagem de arquivo único quando nada mudou.
+		if cmp -s "$tmp" "$out"; then
+			rm -f "$tmp"
+		else
+			chmod 400 "$tmp"
+			# A imagem roda como nonroot (65532); em teste local o chown é ignorado.
+			chown 65532:65532 "$tmp" 2>/dev/null || true
+			mv -f "$tmp" "$out"
+		fi
 		n=$((n + 1))
 	done
+	tmp=$(mktemp "$ROOT/run/revisions.XXXXXXXX")
+	printf '%s' "$revisions" >"$tmp"
+	mv -f "$tmp" "$ROOT/run/revisions.env"
 	chmod 755 "$ROOT/run" "$ROOT/run/config"
 	log "render: $n config(s) em $ROOT/run/config"
 }

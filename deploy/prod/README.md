@@ -104,7 +104,7 @@ O smoke (`scripts/prod-smoke.sh`) chama `/openai`, `/anthropic`, `/openrouter`, 
 ## Rollback
 
 - Imagens ficam como `:prod-<commit>` no servidor. Para voltar: edite `/opt/white-wizard/images.env` com a tag anterior (ou rode `push-images` de um commit antigo depois de `build` nele) e `scripts/prod-deploy.sh up`.
-- Configs: `git revert` + `sync` + `up` (o `render` regrava `run/config/`; o `sync` regrava o `haproxy.cfg` no lugar e reinicia o `wwz-ports`).
+- Para reverter configurações, restaure os templates desejados e execute `sync` e `up` com `scripts/prod-deploy.sh`. Cada um dos oito serviços wwz recebe em `WWZ_CONFIG_REVISION` a revisão do seu YAML renderizado. O script publica `run/revisions.env` após renderizar todos os arquivos e o inclui no `up --wait`. Mudança ou reversão de conteúdo altera a definição desse serviço no Compose, que o recria com a nova montagem. Sem outras mudanças, os demais permanecem em execução. Em caso de falha, repita `up` até a verificação de saúde passar. Na primeira adoção da revisão, os oito serviços podem ser recriados. Use o script para incluir as revisões no Compose.
 - Parar tudo sem apagar dados: `scripts/prod-deploy.sh down`. Apagar também os dados: `down --purge`.
 
 ## Make

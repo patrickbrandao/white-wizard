@@ -795,7 +795,7 @@ paths:
       operationId: getErrors
       summary: Tela de erros
       description: |
-        Erros injetados por tipo, fase (`pre`, `mid_stream`) e driver; erros reais do simulador
+        Erros injetados por tipo, fase (`pre`, `mid`) e driver; erros reais do simulador
         (parse, Valkey indisponível); eventos de caos ativos (`GET /admin/chaos`) e amostra dos
         últimos `samples` eventos `error` com o motivo.
       x-wwz-role: viewer
@@ -1359,7 +1359,7 @@ components:
         req_per_s: { type: [number, 'null'] }
         tokens_per_s:
           type: object
-          description: Por `kind` (`prompt`, `completion`, `reasoning`, `tool_args`).
+          description: Por `kind` (`prompt`, `completion`, `reasoning`, `cached`).
           additionalProperties: { type: number }
         streams_open: { type: [integer, 'null'] }
         ttft: { $ref: '#/components/schemas/Quantiles' }

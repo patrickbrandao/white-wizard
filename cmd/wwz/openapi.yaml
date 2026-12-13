@@ -1082,7 +1082,7 @@ components:
           additionalProperties: { type: integer, minimum: 0 }
         errors_by_phase:
           type: object
-          description: Erros injetados por fase (`pre`, `mid_stream`).
+          description: Erros injetados por fase (`pre`, `mid`).
           additionalProperties: { type: integer, minimum: 0 }
         rate_limited_by_limit:
           type: object
@@ -1105,7 +1105,7 @@ components:
         e2e_p99_ms: { type: number }
         tokens:
           type: object
-          description: Tokens por `kind` (`prompt`, `completion`, `reasoning`, `tool_args`).
+          description: Tokens por `kind` (`prompt`, `completion`, `reasoning`, `cached`).
           additionalProperties: { type: integer, minimum: 0 }
 
     KeyStats:

@@ -46,7 +46,7 @@ func overviewProm() http.Handler {
 	return promHandler(
 		promRule{match: `status=~`, body: vector(sample(`"status":"429"`, "2"))},
 		promRule{match: "wwz_requests_total", body: vector(sample(``, "12.5"))},
-		promRule{match: "wwz_tokens_total", body: vector(sample(`"kind":"prompt"`, "100"), sample(`"kind":"completion"`, "50"))},
+		promRule{match: "wwz_tokens_total", body: vector(sample(`"kind":"prompt"`, "100"), sample(`"kind":"completion"`, "50"), sample(`"kind":"cached"`, "7"))},
 		promRule{match: "wwz_requests_in_flight", body: vector(sample(``, "3"))},
 		promRule{match: "wwz_ttft_seconds_bucket", body: vector(sample(``, "0.25"))},
 		promRule{match: "wwz_e2e_seconds_bucket", body: vector(sample(``, "1.5"))},
@@ -72,6 +72,12 @@ func TestOverview(t *testing.T) {
 	if !strings.Contains(string(r.body), `"tokens_per_s":{}`) || !strings.Contains(string(r.body), `"req_per_s":null`) {
 		t.Fatalf("mapas vazios e nulos: %s", r.body)
 	}
+	e.wwz.eng.M.Tokens.Add(7, "openai", "m", "cached")
+	r = e.do("GET", "/api/v1/overview", "", operator)
+	r.decode(t, &ov)
+	if ov.TokensPerS["cached"] <= 0 {
+		t.Fatalf("cached tokens via admin: %s", r.body)
+	}
 	// series=true without Prometheus: empty series.
 	r = e.do("GET", "/api/v1/overview?"+q("series", "true", "window", "1h"), "", operator)
 	if r.code != 200 || !strings.Contains(string(r.body), `"series":{}`) && strings.Contains(string(r.body), `"series"`) {
@@ -84,7 +90,7 @@ func TestOverview(t *testing.T) {
 	ov = Overview{}
 	r.decode(t, &ov)
 	if r.code != 200 || ov.Source != SourcePrometheus || *ov.ReqPerS != 12.5 || *ov.StreamsOpen != 3 ||
-		*ov.TTFT.P50MS != 250 || *ov.E2E.P99MS != 1500 || ov.TokensPerS["prompt"] != 100 ||
+		*ov.TTFT.P50MS != 250 || *ov.E2E.P99MS != 1500 || ov.TokensPerS["prompt"] != 100 || ov.TokensPerS["cached"] != 7 ||
 		ov.ErrorsPerS["overloaded"] != 0.5 || ov.StatusPerS["429"] != 2 || ov.RateLimitedPerS["rpm"] != 1 {
 		t.Fatalf("overview prometheus: %d %s", r.code, r.body)
 	}

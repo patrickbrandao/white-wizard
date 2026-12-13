@@ -104,10 +104,11 @@ func TestErrorsView(t *testing.T) {
 	if r := e.do("POST", "/api/v1/chaos", `{"type":"overloaded","duration":"30s"}`, operator); r.code != 201 {
 		t.Fatalf("chaos: %d %s", r.code, r.body)
 	}
+	e.wwz.eng.M.ErrorsInjected.Inc("openai", "error_event", "mid")
 	var v ErrorsView
 	r := e.do("GET", "/api/v1/errors?"+q("samples", "1", "window", "1h"), "", operator)
 	r.decode(t, &v)
-	if r.code != 200 || v.Source != SourceAdminStats || v.Window != "1h" || len(v.Samples) != 1 || v.Samples[0].StreamID != "2" ||
+	if r.code != 200 || v.Source != SourceAdminStats || v.InjectedByPhase["mid"] != 1 || v.Window != "1h" || len(v.Samples) != 1 || v.Samples[0].StreamID != "2" ||
 		!strings.Contains(string(v.Chaos), "overloaded") || v.InjectedByDriver == nil || v.Simulator == nil {
 		t.Fatalf("erros: %d %s", r.code, r.body)
 	}
@@ -133,11 +134,12 @@ func TestErrorsView(t *testing.T) {
 	// Prometheus answering, admin down: chaos {} (logged).
 	p := newEnv(t, func(o *envOpts) {
 		o.adminURL = deadURL(t)
-		o.prom = promHandler(promRule{match: "wwz_errors_injected_total", body: vector(sample(`"driver":"openai","kind":"overloaded","phase":"pre"`, "4"))})
+		o.prom = promHandler(promRule{match: "wwz_errors_injected_total", body: vector(sample(`"driver":"openai","kind":"overloaded","phase":"pre"`, "4"), sample(`"driver":"openai","kind":"error_event","phase":"mid"`, "2"))})
 	})
+	v = ErrorsView{}
 	r = p.do("GET", "/api/v1/errors", "", operator)
 	r.decode(t, &v)
-	if r.code != 200 || v.Source != SourcePrometheus || v.InjectedByType["overloaded"] != 4 || string(v.Chaos) != "{}" {
+	if r.code != 200 || v.Source != SourcePrometheus || v.InjectedByType["overloaded"] != 4 || v.InjectedByPhase["mid"] != 2 || string(v.Chaos) != "{}" {
 		t.Fatalf("prometheus: %d %s", r.code, r.body)
 	}
 	if !strings.Contains(p.logs.String(), "caos da tela de erros") {

@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- Backups simultâneos do painel usam temporários exclusivos 0600 e publicam a cópia diária por rename atômico (task 459).
 - A finalização libera apenas as vagas e os saldos da admissão correspondente, respeitando isenções e viradas de janela (task 458).
 - TPM e TPD só devolvem a saída reservada pelo driver, inclusive em caso de erro (task 457).
 - **Specs e documentos alinhados ao código e às ADRs posteriores**: interface de driver real e receita de driver novo, `fasthttp` e limites próprios, sem `x/time/rate`, `oha` no CI nem Helm nesta versão; id do OpenRouter sem autor aceito; SQLite `modernc.org/sqlite`; tracing OpenTelemetry não implementado; `.env` versionado só com padrões; repositório público (ADR 0075) no lugar da publicação só local; ambiente de referência no `cluster-3-instancias-valkey`; `docs/verificacao.md` igual à spec 018; `WWZ_ADMIN_TOKEN=x docker compose up -d`; READMEs de exemplos e tutoriais (504 após o `timeout_delay` de 30 s); 403 e 415 do control plane sem token no `cmd/wwz/openapi.yaml` (auditoria de 2026-11-15, relatório 512; specs 001, 005, 013, 014, 015, 017, 018, 019 e PLAN)

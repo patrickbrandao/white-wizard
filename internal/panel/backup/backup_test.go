@@ -90,7 +90,7 @@ func TestSnapshotRetention(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "notas.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(m) != 0 {
+	if m, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); !slices.Equal(m, []string{filepath.Join(dir, ".panel-20261003.db.tmp")}) {
 		t.Fatalf("temporários: %v", m)
 	}
 
@@ -384,5 +384,56 @@ func TestRestoreRefusals(t *testing.T) {
 	}
 	if err := Restore(ctx, good, filepath.Join(tmp, "nao", "existe", "panel.db")); err == nil {
 		t.Fatal("destino em diretório inexistente aceito")
+	}
+}
+
+func TestConcurrentSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	st := seed(t, filepath.Join(t.TempDir(), "panel.db"))
+	defer func() { _ = st.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// Hold the first backup after it creates its file, before VACUUM.
+	db := st.DB()
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	waits := db.Stats().WaitCount
+	done := make(chan error, 1)
+	go func() { _, err := Snapshot(ctx, db, dir, day0, 7); done <- err }()
+	for db.Stats().WaitCount == waits {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	pending, err := os.ReadDir(dir)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending %v: %v", pending, err)
+	}
+	other := seed(t, filepath.Join(t.TempDir(), "other.db"))
+	defer func() { _ = other.Close() }()
+	path, err := Snapshot(ctx, other.DB(), dir, day0, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, pending[0].Name())); err != nil {
+		t.Errorf("other backup removed pending file: %v", err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting backup: %v", err)
+	}
+	if err := Verify(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if u, a, e := counts(t, path); u != 1 || a != 1 || e != 1 {
+		t.Fatalf("snapshot: %d %d %d", u, a, e)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(m) != 0 {
+		t.Fatalf("temporaries: %v", m)
 	}
 }

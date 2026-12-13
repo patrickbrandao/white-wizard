@@ -39,9 +39,8 @@ func TestSnapshotPrivate(t *testing.T) {
 	}
 }
 
-// TestSnapshotTmpBlocked: a temporary name that cannot be created (a
-// non-empty directory) fails before VACUUM INTO.
-func TestSnapshotTmpBlocked(t *testing.T) {
+// A legacy temporary path must not block or be removed by a new snapshot.
+func TestSnapshotLegacyPath(t *testing.T) {
 	tmp := t.TempDir()
 	st := seed(t, filepath.Join(tmp, "panel.db"))
 	defer func() { _ = st.Close() }()
@@ -49,7 +48,10 @@ func TestSnapshotTmpBlocked(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "."+Name(day0)+".tmp", "x"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Snapshot(context.Background(), st.DB(), dir, day0, 7); err == nil {
-		t.Fatal("temporário bloqueado aceito")
+	if _, err := Snapshot(context.Background(), st.DB(), dir, day0, 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "."+Name(day0)+".tmp", "x")); err != nil {
+		t.Fatal(err)
 	}
 }

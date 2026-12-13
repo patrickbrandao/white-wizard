@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- Resets combinados preservam o estado local em falhas do store e informam o escopo remoto já concluído (task 462).
 - O wwz exige reinício para trocar o prefixo efetivo do Valkey e preserva a configuração se a recarga falhar (task 461).
 - Resets do admin e do painel recusam corpo ou seletor nulo antes de aplicar os padrões (task 460).
 - Backups simultâneos do painel usam temporários exclusivos 0600 e publicam a cópia diária por rename atômico (task 459).

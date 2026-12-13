@@ -435,17 +435,41 @@ func (s *Server) postReset(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	ctx, cancel := storeCtx(r)
 	defer cancel()
+	// Run the fallible store operations before touching local state.
+	var applied string
 	for _, sc := range scope {
 		var err error
 		switch sc {
 		case "limits":
-			if s.eng.Store != nil {
-				if cr, ok := s.eng.Store.(limits.CounterResetter); ok {
-					err = cr.ResetCounters(ctx)
-				} else {
-					err = s.eng.Store.Reset(ctx)
-				}
+			if s.eng.Store == nil {
+				continue
 			}
+			if cr, ok := s.eng.Store.(limits.CounterResetter); ok {
+				err = cr.ResetCounters(ctx)
+			} else {
+				err = s.eng.Store.Reset(ctx)
+			}
+		case "conversations":
+			cr, ok := s.eng.Store.(limits.ConversationResetter)
+			if !ok {
+				continue
+			}
+			_, err = cr.ResetConversations(ctx, "")
+		default:
+			continue
+		}
+		if err != nil {
+			prefix := "reset " + sc + ": "
+			if applied != "" {
+				prefix = "already reset: " + applied + "; " + prefix
+			}
+			storeProblem(w, prefix, err)
+			return
+		}
+		applied = sc
+	}
+	for _, sc := range scope {
+		switch sc {
 		case "metrics":
 			s.resetMetrics(now)
 		case "requests":
@@ -456,18 +480,10 @@ func (s *Server) postReset(w http.ResponseWriter, r *http.Request) {
 			if s.eng.Resilience != nil {
 				s.eng.Resilience.Reset()
 			}
-		case "conversations":
-			if cr, ok := s.eng.Store.(limits.ConversationResetter); ok {
-				_, err = cr.ResetConversations(ctx, "")
-			}
 		case "chaos":
 			if s.eng.Injector != nil {
 				s.eng.Injector.Reset()
 			}
-		}
-		if err != nil {
-			storeProblem(w, "reset "+sc+": ", err)
-			return
 		}
 	}
 	writeJSON(w, http.StatusOK, ResetResult{Reset: scope, ResetAt: now})

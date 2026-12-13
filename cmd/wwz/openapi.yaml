@@ -228,6 +228,9 @@ paths:
       description: |
         Zera contadores de rate limit e métricas. Bloqueios, banimentos, strikes e créditos são
         preservados (desfazer pelos endpoints de entidades). `scope` permite escolher o que zerar.
+        O servidor executa primeiro os escopos do store (`limits` e `conversations`) na ordem
+        relativa pedida. Em caso de erro preserva todos os escopos locais e indica em `message`
+        o escopo remoto já concluído, se houver. Em sucesso, `reset` conserva a ordem do pedido.
       requestBody:
         required: false
         content:
@@ -943,7 +946,9 @@ components:
             $ref: '#/components/schemas/Problem'
     StoreUnavailable:
       description: |
-        Store Valkey fora do ar (circuito `store.on_down` aberto); nada foi aplicado. Tente de novo
+        Store Valkey fora do ar (circuito `store.on_down` aberto). Se o circuito já estava aberto,
+        nada foi aplicado. Em reset combinado, confira a mensagem antes de repetir a operação
+        porque outro escopo remoto pode ter concluído. Tente de novo
         após `Retry-After` (cache/valkey/README.md §6).
       headers:
         Retry-After:

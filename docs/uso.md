@@ -406,6 +406,8 @@ Control plane em `admin.listen` (padrão `:9000`; `18001` no compose). Com `WWZ_
 | `GET /admin/resilience` | Relatório de resiliência do cliente por `X-Test-Id` |
 | `POST /admin/conversations/reset` | Zera as tentativas (`attempts`) dos cenários |
 
+Em `POST /admin/reset`, o servidor valida toda a lista e executa `limits` e `conversations` na ordem relativa pedida antes dos escopos locais. Com o circuito já aberto, a primeira operação remota falha sem efeito. Se a segunda falhar, a mensagem identifica o escopo já concluído. Os escopos locais ficam intactos em ambos os casos. Em sucesso, `reset` mantém a ordem do pedido.
+
 Nos resets, corpo ausente ou `{}` usa o padrão da rota. Corpo `null`, `{"scope":null}` ou `{"conversation_id":null}` recebe 400 sem efeito. Para zerar uma conversa, envie por exemplo `{"conversation_id":"c1"}`.
 
 ```sh

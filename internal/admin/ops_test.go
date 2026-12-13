@@ -712,3 +712,48 @@ func TestResetRejectsNull(t *testing.T) {
 		want(t, do(t, s, "POST", path, "application/json", "{}"), 200)
 	}
 }
+
+type secondResetFails struct{ downStore }
+
+func (s secondResetFails) ResetCounters(ctx context.Context) error {
+	return s.Store.(limits.CounterResetter).ResetCounters(ctx)
+}
+
+func TestResetStoreFirst(t *testing.T) {
+	s := newServer(t, fastCfg)
+	chat(t, s.eng, map[string]string{"x-test-id": "keep"})
+	if err := s.eng.Injector.ScheduleNext(chaos.Next{TestID: "next", Type: "overloaded"}); err != nil {
+		t.Fatal(err)
+	}
+	original := s.eng.Store
+	down := downStore{original}
+	s.eng.Store = down
+	for _, remote := range []string{"limits", "conversations"} {
+		for _, local := range []string{"metrics", "chaos", "requests", "resilience"} {
+			for _, pair := range []string{remote + `","` + local, local + `","` + remote} {
+				r := do(t, s, "POST", "/admin/reset", "application/json", `{"scope":["`+pair+`"]}`)
+				want(t, r, 503)
+				if !s.resetAt.IsZero() || len(s.eng.Injector.PendingNext()) != 1 || len(s.eng.Recorder.Last(10, nil)) != 1 || s.eng.Resilience.Report("keep") == nil {
+					t.Fatalf("changed local state: %s", pair)
+				}
+			}
+		}
+	}
+	s.eng.Store = secondResetFails{down}
+	const body = `{"scope":["metrics","limits","conversations"]}`
+	r := do(t, s, "POST", "/admin/reset", "application/json", body)
+	want(t, r, 503)
+	var problem Problem
+	r.json(t, &problem)
+	if !strings.Contains(problem.Message, "already reset: limits") || !s.resetAt.IsZero() {
+		t.Fatalf("partial reset: %+v %v", problem, s.resetAt)
+	}
+	s.eng.Store = original
+	r = do(t, s, "POST", "/admin/reset", "application/json", body)
+	want(t, r, 200)
+	var result ResetResult
+	r.json(t, &result)
+	if strings.Join(result.Reset, ",") != "metrics,limits,conversations" || s.resetAt.IsZero() {
+		t.Fatalf("success: %+v", result)
+	}
+}

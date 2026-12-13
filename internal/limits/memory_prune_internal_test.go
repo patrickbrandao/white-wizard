@@ -156,7 +156,10 @@ func TestMemoryPruneKeepsMarked(t *testing.T) {
 func TestMemoryPruneSpendWithinMonth(t *testing.T) {
 	ctx := context.Background()
 	m, w := newPruneMemory(2)
-	w.t = time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	// Get reads the spend of the month of the real clock, so the fake wall
+	// starts in that month (a fixed date fails once its month is over).
+	real := time.Now().UTC()
+	w.t = time.Date(real.Year(), real.Month(), 1, 0, 0, 0, 0, time.UTC)
 	spender := Subject{Entity: Entity{Kind: KindUser, ID: "spender"}, Limits: config.Limits{SpendMonthlyUSD: 100}}
 	if dec, _ := m.Check(ctx, CheckRequest{Subjects: []Subject{spender}, Now: w.t}); !dec.Allowed {
 		t.Fatal("denied")

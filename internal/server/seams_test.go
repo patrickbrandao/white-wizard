@@ -35,8 +35,11 @@ func TestListenClosesPartialListeners(t *testing.T) {
 	t.Cleanup(func() { setsockoptInt = old })
 	calls := 0
 	setsockoptInt = func(fd, l, o, v int) error {
+		// From the second listener on, every call fails: on Linux the
+		// standard library tries MPTCP first and falls back to TCP when
+		// Control fails, so one failed call alone is swallowed.
 		calls++
-		if calls == 2 {
+		if calls >= 2 {
 			return errSeam
 		}
 		return syscall.SetsockoptInt(fd, l, o, v)

@@ -113,6 +113,7 @@ ex_post_chat() {
 		-H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
 		-d "$body" "http://127.0.0.1:$port$path" 2>/dev/null)" || out=$'\n000'
 	EX_HTTP_CODE="${out##*$'\n'}"
+	# shellcheck disable=SC2034 # lido por quem chama (examples/README.md)
 	EX_HTTP_BODY="${out%$'\n'*}"
 	[ "$EX_HTTP_CODE" != 000 ]
 }

@@ -315,7 +315,7 @@ if ((DO_PORTS)); then
 	if ((pct >= 10 && pct <= 30)); then pass "8001 falhas-20pct (erros: $bad/$ERR_N)"; else fail "8001 falhas-20pct (erros: $bad/$ERR_N)" "$(P 8001)"; fi
 
 	# 8002: latência de cauda pesada; exige 200 em todas e informa o mais lento.
-	slow=0 allok=1 i=0 maxt=0
+	allok=1 i=0 maxt=0
 	while ((i < 20)); do
 		req POST "$(P 8002)/v1/chat/completions" bearer "$CHAT"
 		[[ $RESP_CODE == 200 ]] || allok=0

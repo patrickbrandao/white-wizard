@@ -385,7 +385,8 @@ func TestCheckUsage(t *testing.T) {
 		{"unknown provider", []string{"--keys-file", keys, "--providers", "bedrock"}, exitUsage, "bedrock"},
 		{"unknown model provider", []string{"--keys-file", keys, "--model", "bedrock=x"}, exitUsage, "bedrock"},
 		{"bad base url", []string{"--keys-file", keys, "--base-url", "openai=ftp://x"}, exitUsage, "--base-url"},
-		{"save-raw outside tmp", []string{"--keys-file", keys, "--save-raw", dir}, exitUsage, "tmp/"},
+		// Not t.TempDir(): on Linux it is under /tmp, which has a "tmp" component.
+		{"save-raw outside tmp", []string{"--keys-file", keys, "--save-raw", filepath.Join(string(filepath.Separator), "var", "wwz-drift-raw")}, exitUsage, "tmp/"},
 		{"negative budget", []string{"--keys-file", keys, "--budget-usd", "-1"}, exitUsage, "--budget-usd"},
 		{"NaN budget", []string{"--keys-file", keys, "--budget-usd", "NaN"}, exitUsage, "--budget-usd"},
 		{"infinite budget", []string{"--keys-file", keys, "--budget-usd", "+Inf"}, exitUsage, "--budget-usd"},

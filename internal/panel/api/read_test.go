@@ -389,24 +389,50 @@ func TestUsageSeries(t *testing.T) {
 }
 
 func TestUsageSeriesPrometheus(t *testing.T) {
-	prom := promHandler(
-		promRule{rng: true, match: `wwz_requests_total{driver="openai"}[60s]`, body: matrix(`{"metric":{},"values":[[1700000000,"9"]]}`)},
-		promRule{rng: true, match: `wwz_tokens_total{driver="openai", kind="prompt"}`, body: matrix(`{"metric":{},"values":[[1700000000,"90"]]}`)},
+	rules := promHandler(
+		promRule{rng: true, match: `wwz_requests_total{driver="openai"}[60s]`, body: matrix(`{"metric":{},"values":[[1700000000,"55"],[1700000060,"9"],[1700000180,"0"],[1700003600,"4"]]}`)},
+		promRule{rng: true, match: `wwz_tokens_total{driver="openai", kind="prompt"}`, body: matrix(`{"metric":{},"values":[[1700000120,"90"]]}`)},
+		promRule{rng: true, match: `wwz_requests_total{model="m1"}`, body: matrix(`{"metric":{},"values":[[1700000060,"99"]]}`)},
 		promRule{rng: true, match: `model="m1"`, body: `{"status":"error","errorType":"x","error":"y"}`},
 	)
+	prom := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		params := r.URL.Query()
+		if params.Get("start") != "1700000060.000" || params.Get("end") != "1700003600.000" || params.Get("step") != "60" {
+			t.Errorf("unexpected range: %v", params)
+		}
+		rules.ServeHTTP(w, r)
+	})
 	e := newEnv(t, func(o *envOpts) { o.prom = prom })
+	e.clk.t = time.Unix(1700003600, 0).UTC()
 	usageEvents(e)
 	var s UsageSeries
 	r := e.do("GET", "/api/v1/usage/series?"+q("group", "driver", "value", "openai"), "", operator)
 	r.decode(t, &s)
-	if r.code != 200 || len(s.Points["requests"]) != 1 || *s.Points["requests"][0][1] != 9 || *s.Points["prompt_tokens"][0][1] != 90 ||
-		len(s.Points["output_tokens"]) != 0 || len(s.Points["cost_usd"]) != 60 {
-		t.Fatalf("series prometheus: %d %s", r.code, r.body)
+	if r.code != 200 {
+		t.Fatalf("series: %d", r.code)
+	}
+	for _, k := range seriesKeys {
+		pts := s.Points[k]
+		if len(pts) != 60 {
+			t.Fatalf("%s: %d points", k, len(pts))
+		}
+		for i, p := range pts {
+			if p[0] == nil || *p[0] != float64(1700000000+60*i) {
+				t.Fatalf("%s[%d] timestamp", k, i)
+			}
+			if k == "output_tokens" && p[1] != nil {
+				t.Fatal("empty matrix filled")
+			}
+		}
+	}
+	req, prompt := s.Points["requests"], s.Points["prompt_tokens"]
+	if *req[0][1] != 9 || req[1][1] != nil || *req[2][1] != 0 || *req[59][1] != 4 || prompt[0][1] != nil || *prompt[1][1] != 90 || prompt[59][1] != nil || *s.Points["cost_usd"][59][1] != 0.02 {
+		t.Fatal("misaligned usage")
 	}
 	r = e.do("GET", "/api/v1/usage/series?"+q("group", "model", "value", "m1"), "", operator)
 	r.decode(t, &s)
-	if r.code != 200 || len(s.Points["requests"]) != 60 || !strings.Contains(e.logs.String(), "série pelo Prometheus") {
-		t.Fatalf("series prometheus falhando: %d %s", r.code, r.body)
+	if r.code != 200 || len(s.Points["requests"]) != 60 || *s.Points["requests"][0][1] != 0 || *s.Points["requests"][59][1] != 3 || !strings.Contains(e.logs.String(), "série pelo Prometheus") {
+		t.Fatal("expected fallback to events")
 	}
 }
 

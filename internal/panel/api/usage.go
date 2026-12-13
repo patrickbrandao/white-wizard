@@ -314,14 +314,23 @@ func (a *API) promSeries(ctx context.Context, q UsageQuery, start, end time.Time
 	}
 	got := map[string][]Point{}
 	for _, k := range seriesKeys[:3] {
-		series, err := a.prom.QueryRange(ctx, queries[k], start, end, step)
+		series, err := a.prom.QueryRange(ctx, queries[k], start.Add(step), end, step)
 		if err != nil {
 			return err
 		}
 		got[k] = sumSeries(series, 1)
 	}
-	for k, v := range got {
-		pts[k] = v
+	// Preserve the event grid. increase is evaluated at each right edge,
+	// while the API labels the interval by its left edge.
+	for k, values := range got {
+		byEnd := make(map[int64]*float64, len(values))
+		for _, point := range values {
+			byEnd[int64(*point[0])] = point[1]
+		}
+		for i := range pts[k] {
+			until := start.Add(time.Duration(i+1) * step)
+			pts[k][i][1] = byEnd[until.Unix()]
+		}
 	}
 	return nil
 }

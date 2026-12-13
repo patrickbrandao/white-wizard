@@ -384,7 +384,7 @@ func TestLimitsFromStore(t *testing.T) {
 		t.Errorf("limits = %d, want 12: %+v", len(got), got)
 	}
 	must(t, lv.Finish(ctx, limits.FinishRequest{
-		Subjects: subj, RequestID: "r", EstOutputTokens: 50, ActualOutput: 20, CostMicroUSD: 2_000_000, Status: 200,
+		Reservation: d.Reservation, Subjects: subj, RequestID: "r", EstOutputTokens: 50, ActualOutput: 20, CostMicroUSD: 2_000_000, Status: 200,
 	}))
 	got, err = e.src.Limits(ctx, ent, lim)
 	must(t, err)
@@ -393,6 +393,8 @@ func TestLimitsFromStore(t *testing.T) {
 		byName[s.Name] = s
 	}
 	near("concurrency", 5, 0)
+	near("tpm", 880, 5)
+	near("tpd", 9880, 0)
 	near("spend_monthly", 8, 1e-9)
 	near("quota_5h", 8, 1e-9)
 	near("quota_weekly", 28, 1e-9)

@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- As séries de uso do painel alinham os 60 intervalos de Prometheus e eventos e distinguem lacunas de zeros (task 464).
 - O painel reserva até cinco segundos para auditar o resultado de uma ação após desconexão do cliente (task 463).
 - Resets combinados preservam o estado local em falhas do store e informam o escopo remoto já concluído (task 462).
 - O wwz exige reinício para trocar o prefixo efetivo do Valkey e preserva a configuração se a recarga falhar (task 461).

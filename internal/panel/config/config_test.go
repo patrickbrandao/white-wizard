@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,25 @@ func TestEnvParseErrors(t *testing.T) {
 	_, err = Load(Flags{Config: writeYAML(t, "session: {ttl: nunca}\n")}, env(nil))
 	if !hasField(err, "session.ttl") {
 		t.Fatalf("yaml ttl: %v", err)
+	}
+}
+
+func TestRetentionDays(t *testing.T) {
+	for _, days := range []int{1, 7, 106751, 106752} {
+		value := strconv.Itoa(days)
+		for _, vars := range []map[string]string{
+			{"WWZ_PANEL_CONFIG": writeYAML(t, "retention_days: "+value+"\n")},
+			{"WWZ_PANEL_RETENTION_DAYS": value},
+		} {
+			c, err := Load(Flags{}, env(vars))
+			if days > 106751 {
+				if !hasField(err, "retention_days") {
+					t.Errorf("%d days accepted: %v", days, err)
+				}
+			} else if err != nil || c.RetentionDays != days {
+				t.Errorf("%d days: %v", days, err)
+			}
+		}
 	}
 }
 

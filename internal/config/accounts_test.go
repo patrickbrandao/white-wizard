@@ -135,6 +135,16 @@ tiers:
 	}
 }
 
+func TestPromotionAgeOverflow(t *testing.T) {
+	if (Promote{Requests: 1}).Satisfied(PromotionUsage{Requests: 1, Age: -time.Second}) {
+		t.Fatal("negative age rounded up to zero")
+	}
+	p := Promote{AgeDays: 106752}
+	if p.Satisfied(PromotionUsage{Age: time.Hour}) {
+		t.Fatal("age threshold overflow promoted a new account")
+	}
+}
+
 func TestPromotion(t *testing.T) {
 	c, err := Parse([]byte(accountsYAML + `
   tier-3:

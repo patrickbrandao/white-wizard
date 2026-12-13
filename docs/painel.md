@@ -24,7 +24,7 @@ Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variá
 | `WWZ_PANEL_BACKUP_DIR` | `backup.dir` | vazio | Diretório dos snapshots; vazio desliga o backup agendado |
 | `WWZ_PANEL_BACKUP_AT` | `backup.at` | `03:00` | Horário UTC (HH:MM) do snapshot diário |
 | `WWZ_PANEL_BACKUP_KEEP` | `backup.keep` | `7` | Snapshots retidos |
-| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção da tabela `events` |
+| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção de `events` em dias inteiros de 1 a 106751. Fora da faixa, o painel recusa a configuração antes da purga |
 | `WWZ_PANEL_VALKEY_ADDR` (senão `WWZ_VALKEY_ADDR`) | `valkey.addr` | vazio | Lista `host:porta` separada por vírgula; vazio = modo sem Valkey |
 | `WWZ_PANEL_VALKEY_PASSWORD` (senão `WWZ_VALKEY_PASSWORD`) | — | vazio | Senha do Valkey |
 | `WWZ_PANEL_VALKEY_PREFIX` | `valkey.prefix` | `wwz` | Mesmo valor de `store.prefix` do wwz |

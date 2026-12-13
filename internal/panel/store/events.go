@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/patrickbrandao/white-wizard/internal/panel/config"
 )
 
 // Event types of the ev:stream (eventbus/valkey/asyncapi.yaml).
@@ -217,6 +219,9 @@ func (r *Events) Count(ctx context.Context, f EventFilter) (int64, error) {
 func (r *Events) Purge(ctx context.Context, retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
 		retentionDays = DefaultRetentionDays
+	}
+	if retentionDays > config.MaxRetentionDays {
+		return 0, fmt.Errorf("%w: retention_days > %d", ErrInvalidInput, config.MaxRetentionDays)
 	}
 	res, err := r.s.exec(ctx, false, "DELETE FROM events WHERE at < ?",
 		ms(r.s.now().Add(-time.Duration(retentionDays)*24*time.Hour)))

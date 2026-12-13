@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- A documentação e o autoteste de `streams` explicitam o pico de memória entre as amostras do Docker (513).
 - Os contratos OpenAPI do servidor e do painel descrevem a fase `mid` e os tokens `cached` nos agregados (520).
 - Retenção de eventos limitada a 1–106751 dias no painel. A promoção por idade compara dias completos sem estouro de duração (519).
 - As séries de uso do painel mantêm 60 intervalos alinhados quando o Prometheus devolve dados incompletos (518).

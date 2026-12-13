@@ -868,9 +868,11 @@ EOF
 		[ "$(jq -c '[.checks.overhead_p99, .overhead_p99_ms, .ttft_overhead_p99_ms]' <<<"$res")" = "[true,1.4,5]" ]
 	selftest_check "heavy_eval_load streams: 1 GiB / 9000 streams = 1137,8 MiB por 10 000, limiar padrão 2048 passa" \
 		[ "$(jq -c '[.mem_per_10k_streams_mb, .checks.mem_per_10k, .thresholds.max_mem_per_10k_mb]' <<<"$res")" = "[1137.8,true,2048]" ]
-	printf '%s\n' '{"Name":"wwz-heavy-wwz","CPUPerc":"900.00%","MemUsage":"3GiB / 16GiB"}' '{"Name":"wwz-heavy-wwz","CPUPerc":"900.00%","MemUsage":"1GiB / 16GiB"}' >"$d/st-peak.jsonl"
+	printf '%s\n' '{"Name":"wwz-heavy-wwz","CPUPerc":"900.00%","MemUsage":"900MiB / 16GiB"}' \
+		'{"Name":"wwz-heavy-wwz","CPUPerc":"900.00%","MemUsage":"3GiB / 16GiB"}' \
+		'{"Name":"wwz-heavy-wwz","CPUPerc":"900.00%","MemUsage":"1GiB / 16GiB"}' >"$d/st-peak.jsonl"
 	res="$(HEAVY_STREAMS=9000 heavy_eval_load streams "$d/st.json" "$d/st-peak.jsonl" 0)"
-	selftest_check "heavy_eval_load streams: usa o pico de memória (3 GiB / 9000 = 3413,3 MiB por 10 000 > 2048 reprova)" \
+	selftest_check "heavy_eval_load streams: usa o pico intermediário de memória (3 GiB / 9000 = 3413,3 MiB por 10 000 > 2048 reprova)" \
 		[ "$(jq -c '[.pass, .checks.mem_per_10k, .mem_per_10k_streams_mb]' <<<"$res")" = "[false,false,3413.3]" ]
 	res="$(HEAVY_STREAMS=9000 HEAVY_MAX_MEM_PER_10K_MB= heavy_eval_load streams "$d/st.json" "$d/st-peak.jsonl" 0)"
 	selftest_check "heavy_eval_load streams: HEAVY_MAX_MEM_PER_10K_MB vazio desliga a checagem" \

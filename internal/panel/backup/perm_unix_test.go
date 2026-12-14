@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -36,6 +37,23 @@ func TestSnapshotPrivate(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = os.Chmod(p, 0o644) //nolint:gosec // G302: the old mode the next round replaces
+	}
+}
+
+// TestSnapshotTmpBlocked: a read-only directory fails before VACUUM INTO.
+func TestSnapshotTmpBlocked(t *testing.T) {
+	tmp := t.TempDir()
+	st := seed(t, filepath.Join(tmp, "panel.db"))
+	defer func() { _ = st.Close() }()
+	dir := filepath.Join(tmp, "bk")
+	if os.Geteuid() == 0 {
+		// Root bypasses directory permissions. An oversized name still fails.
+		dir = filepath.Join(tmp, strings.Repeat("x", 1024))
+	} else if err := os.MkdirAll(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Snapshot(context.Background(), st.DB(), dir, day0, 7); err == nil {
+		t.Fatal("temporário bloqueado aceito")
 	}
 }
 

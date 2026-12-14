@@ -7,6 +7,10 @@ wwz-panel serve                       # lê WWZ_PANEL_* e, se existir, o panel.y
 wwz-panel serve --config panel.yaml --listen :8100
 ```
 
+As chamadas ao admin podem ser canceladas pela desconexão do cliente. O painel ainda tenta registrar o resultado da ação no SQLite com prazo próprio de 5 s.
+
+Em `/api/v1/usage/series`, as quatro séries têm 60 pontos alinhados pelo início do intervalo. Uma lacuna no Prometheus aparece como `null`. Se uma consulta falhar, o painel usa eventos para a janela inteira.
+
 ## Configuração por ambiente
 
 Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variáveis são opcionais; as que guardam segredo não têm campo no YAML.
@@ -20,7 +24,7 @@ Precedência: **flag > `WWZ_PANEL_*` > `panel.yaml` > padrão**. Todas as variá
 | `WWZ_PANEL_BACKUP_DIR` | `backup.dir` | vazio | Diretório dos snapshots; vazio desliga o backup agendado |
 | `WWZ_PANEL_BACKUP_AT` | `backup.at` | `03:00` | Horário UTC (HH:MM) do snapshot diário |
 | `WWZ_PANEL_BACKUP_KEEP` | `backup.keep` | `7` | Snapshots retidos |
-| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção da tabela `events` |
+| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção de `events` em dias inteiros de 1 a 106751. Fora da faixa, o painel recusa a configuração antes da purga |
 | `WWZ_PANEL_VALKEY_ADDR` (senão `WWZ_VALKEY_ADDR`) | `valkey.addr` | vazio | Lista `host:porta` separada por vírgula; vazio = modo sem Valkey |
 | `WWZ_PANEL_VALKEY_PASSWORD` (senão `WWZ_VALKEY_PASSWORD`) | — | vazio | Senha do Valkey |
 | `WWZ_PANEL_VALKEY_PREFIX` | `valkey.prefix` | `wwz` | Mesmo valor de `store.prefix` do wwz |

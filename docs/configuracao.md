@@ -208,7 +208,7 @@ tiers:
 - Os headers de limite mostram, por medida, a entidade com limite declarado e menor `remaining` entre chave, projeto e conta.
 - `tiers.<nome>.promote_when` (`purchased_usd`, `spend_usd`, `age_days`, `requests`; todas as condições não nulas valem juntas, pelo menos uma > 0) exige `next`, um tier existente; ciclo em `next` é inválido. A conta sobe um passo para `next` quando o acumulado dela satisfaz a condição, só para cima, sem reiniciar o wwz; métrica `wwz_tier_promotions_total{from,to}`. Com `store: memory` a regra é a mesma, local à instância.
 - Compras simuladas: `POST /admin/entities/account/{id}/credits` com `{"add_usd": n}` (n > 0) soma ao saldo e ao acumulado `purchased_usd` (visível no `EntityState`); `{"usd": n}` só define o saldo, sem contar como compra. O painel faz as duas coisas na tela **Limites**: atribui o tier à conta da chave ou da conta consultada e compra créditos (`add_usd`), com auditoria. A tela mostra o tier da conta e o acumulado comprado; a chave só exibe o teto próprio.
-- Um "Evaluation tier" é só um tier de limites menores com `promote_when: {age_days: N}` ou `{requests: N}`.
+- `age_days` exige dias completos de 24 h desde a primeira observação da conta. Um "Evaluation tier" é só um tier de limites menores com `promote_when: {age_days: N}` ou `{requests: N}`.
 
 ## `limits`
 

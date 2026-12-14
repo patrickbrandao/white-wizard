@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/csv"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func overviewProm() http.Handler {
 	return promHandler(
 		promRule{match: `status=~`, body: vector(sample(`"status":"429"`, "2"))},
 		promRule{match: "wwz_requests_total", body: vector(sample(``, "12.5"))},
-		promRule{match: "wwz_tokens_total", body: vector(sample(`"kind":"prompt"`, "100"), sample(`"kind":"completion"`, "50"))},
+		promRule{match: "wwz_tokens_total", body: vector(sample(`"kind":"prompt"`, "100"), sample(`"kind":"completion"`, "50"), sample(`"kind":"cached"`, "7"))},
 		promRule{match: "wwz_requests_in_flight", body: vector(sample(``, "3"))},
 		promRule{match: "wwz_ttft_seconds_bucket", body: vector(sample(``, "0.25"))},
 		promRule{match: "wwz_e2e_seconds_bucket", body: vector(sample(``, "1.5"))},
@@ -71,6 +72,12 @@ func TestOverview(t *testing.T) {
 	if !strings.Contains(string(r.body), `"tokens_per_s":{}`) || !strings.Contains(string(r.body), `"req_per_s":null`) {
 		t.Fatalf("mapas vazios e nulos: %s", r.body)
 	}
+	e.wwz.eng.M.Tokens.Add(7, "openai", "m", "cached")
+	r = e.do("GET", "/api/v1/overview", "", operator)
+	r.decode(t, &ov)
+	if ov.TokensPerS["cached"] <= 0 {
+		t.Fatalf("cached tokens via admin: %s", r.body)
+	}
 	// series=true without Prometheus: empty series.
 	r = e.do("GET", "/api/v1/overview?"+q("series", "true", "window", "1h"), "", operator)
 	if r.code != 200 || !strings.Contains(string(r.body), `"series":{}`) && strings.Contains(string(r.body), `"series"`) {
@@ -83,7 +90,7 @@ func TestOverview(t *testing.T) {
 	ov = Overview{}
 	r.decode(t, &ov)
 	if r.code != 200 || ov.Source != SourcePrometheus || *ov.ReqPerS != 12.5 || *ov.StreamsOpen != 3 ||
-		*ov.TTFT.P50MS != 250 || *ov.E2E.P99MS != 1500 || ov.TokensPerS["prompt"] != 100 ||
+		*ov.TTFT.P50MS != 250 || *ov.E2E.P99MS != 1500 || ov.TokensPerS["prompt"] != 100 || ov.TokensPerS["cached"] != 7 ||
 		ov.ErrorsPerS["overloaded"] != 0.5 || ov.StatusPerS["429"] != 2 || ov.RateLimitedPerS["rpm"] != 1 {
 		t.Fatalf("overview prometheus: %d %s", r.code, r.body)
 	}
@@ -433,6 +440,77 @@ func TestUsageSeriesPrometheus(t *testing.T) {
 	r.decode(t, &s)
 	if r.code != 200 || len(s.Points["requests"]) != 60 || *s.Points["requests"][0][1] != 0 || *s.Points["requests"][59][1] != 3 || !strings.Contains(e.logs.String(), "série pelo Prometheus") {
 		t.Fatal("expected fallback to events")
+	}
+}
+
+func TestUsageSeriesPrometheusFullGrid(t *testing.T) {
+	const end = 1700003600
+	var full []string
+	for i := 1; i <= 60; i++ {
+		full = append(full, fmt.Sprintf(`[%d,"%d"]`, end-3600+i*60, i))
+	}
+	prom := promHandler(
+		promRule{rng: true, match: `wwz_requests_total{driver="openai"}[60s]`, body: matrix(`{"metric":{},"values":[[1700000060,"9"],[1700003600,"0"]]}`)},
+		promRule{rng: true, match: `wwz_tokens_total{driver="openai", kind="prompt"}`, body: matrix(`{"metric":{},"values":[[1700000060,"90"]]}`)},
+		promRule{rng: true, match: `model="m2"`, body: matrix(`{"metric":{},"values":[` + strings.Join(full, ",") + `]}`)},
+		promRule{rng: true, match: `wwz_requests_total{model="m1"}`, body: matrix()},
+		promRule{rng: true, match: `model="m1"`, body: `{"status":"error","errorType":"x","error":"y"}`},
+	)
+	e := newEnv(t, func(o *envOpts) {
+		o.prom = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			v := r.URL.Query()
+			if v.Get("start") != "1700000060.000" || v.Get("end") != "1700003600.000" || v.Get("step") != "60" {
+				t.Errorf("range: %v", v)
+			}
+			prom.ServeHTTP(w, r)
+		})
+	})
+	e.clk.t = time.Unix(end, 0)
+	usageEvents(e)
+	get := func(group, value string) map[string][]Point {
+		t.Helper()
+		var s UsageSeries
+		r := e.do("GET", "/api/v1/usage/series?"+q("group", group, "value", value), "", operator)
+		r.decode(t, &s)
+		if r.code != 200 || s.StepS != 60 || len(s.Points) != 4 {
+			t.Fatalf("series: %d %s", r.code, r.body)
+		}
+		for _, k := range seriesKeys {
+			if len(s.Points[k]) != 60 {
+				t.Fatalf("%s: %d points", k, len(s.Points[k]))
+			}
+			for i, p := range s.Points[k] {
+				if p[0] == nil || *p[0] != float64(end-3600+i*60) {
+					t.Fatalf("%s[%d]: %v", k, i, p)
+				}
+			}
+		}
+		return s.Points
+	}
+	pts := get("driver", "openai")
+	if *pts["requests"][0][1] != 9 || *pts["prompt_tokens"][0][1] != 90 || *pts["requests"][59][1] != 0 ||
+		pts["requests"][1][1] != nil || pts["prompt_tokens"][59][1] != nil || *pts["cost_usd"][59][1] != 0.02 {
+		t.Fatalf("sparse series: %s", mustJSON(pts))
+	}
+	for _, p := range pts["output_tokens"] {
+		if p[1] != nil {
+			t.Fatal("expected an empty series of nulls")
+		}
+	}
+	pts = get("model", "m2")
+	for _, k := range seriesKeys[:3] {
+		for i, p := range pts[k] {
+			if p[1] == nil || *p[1] != float64(i+1) {
+				t.Fatalf("%s[%d]: %v", k, i, p)
+			}
+		}
+	}
+	pts = get("model", "m1")
+	if !strings.Contains(e.logs.String(), "série pelo Prometheus") || *pts["requests"][59][1] != 3 {
+		t.Fatalf("fallback: %s", mustJSON(pts))
+	}
+	if pts = get("key", "k1"); *pts["requests"][59][1] != 2 {
+		t.Fatal("expected events for key")
 	}
 }
 

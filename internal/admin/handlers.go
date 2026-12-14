@@ -173,7 +173,7 @@ func (s *Server) getScenarios(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"scenarios": out})
 }
 
-// splitYAMLDocs splits a multi-document YAML stream on "---" lines.
+// splitYAMLDocs keeps inline content after a document start marker.
 func splitYAMLDocs(b []byte) [][]byte {
 	var docs [][]byte
 	var cur bytes.Buffer
@@ -187,9 +187,16 @@ func splitYAMLDocs(b []byte) [][]byte {
 	}
 	for sc.Scan() {
 		line := sc.Text()
-		if t := strings.TrimRight(line, " \t\r"); t == "---" || strings.HasPrefix(t, "--- ") || t == "..." {
+		if strings.TrimRight(line, " \t\r") == "..." {
 			flush()
 			continue
+		}
+		if line == "---" || strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "---\t") {
+			flush()
+			line = strings.TrimLeft(line[3:], " \t")
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
 		}
 		cur.WriteString(line)
 		cur.WriteByte('\n')

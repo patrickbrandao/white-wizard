@@ -7,6 +7,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -21,6 +22,9 @@ import (
 
 	"github.com/patrickbrandao/white-wizard/internal/clientip"
 )
+
+// MaxRetentionDays is the largest whole number of days that fits in a duration.
+const MaxRetentionDays = int(math.MaxInt64 / (24 * time.Hour))
 
 // Defaults from spec 016.
 const (
@@ -421,8 +425,8 @@ func (c *Config) Validate() error {
 	if c.Backup.Keep < 1 {
 		fail("backup.keep", "deve ser ≥ 1 (recebido %d)", c.Backup.Keep)
 	}
-	if c.RetentionDays < 1 {
-		fail("retention_days", "deve ser ≥ 1 (recebido %d)", c.RetentionDays)
+	if c.RetentionDays < 1 || c.RetentionDays > MaxRetentionDays {
+		fail("retention_days", "deve estar entre 1 e %d (recebido %d)", MaxRetentionDays, c.RetentionDays)
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":

@@ -71,7 +71,10 @@ func TestSnapshotRetention(t *testing.T) {
 	// Files outside the pattern survive the retention.
 	_ = os.MkdirAll(filepath.Join(dir, "panel-20000101.db"), 0o750) // directory
 	_ = os.WriteFile(filepath.Join(dir, "notas.txt"), []byte("x"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, ".panel-20261003.db.tmp"), []byte("lixo"), 0o600) // stale temporary
+	foreign := filepath.Join(dir, ".panel-20261003.db.tmp")
+	if err := os.WriteFile(foreign, []byte("other backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	for i := range 9 {
 		p, err := Snapshot(ctx, st.DB(), dir, day0.AddDate(0, 0, i), 7)
@@ -90,8 +93,11 @@ func TestSnapshotRetention(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "notas.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); !slices.Equal(m, []string{filepath.Join(dir, ".panel-20261003.db.tmp")}) {
+	if m, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); !slices.Equal(m, []string{foreign}) {
 		t.Fatalf("temporários: %v", m)
+	}
+	if data, err := os.ReadFile(foreign); err != nil || string(data) != "other backup" {
+		t.Fatalf("temporário alheio: %q %v", data, err)
 	}
 
 	// Same day again: replaced, with the newer data; keep <= 0 = 7.
@@ -114,6 +120,36 @@ func TestSnapshotRetention(t *testing.T) {
 	}
 	if Name(time.Date(2026, 1, 2, 23, 0, 0, 0, time.FixedZone("x", -3*3600))) != "panel-20260103.db" {
 		t.Fatal("nome não usa o dia UTC")
+	}
+}
+
+func TestConcurrentSnapshotsRestore(t *testing.T) {
+	tmp := t.TempDir()
+	st := seed(t, filepath.Join(tmp, "panel.db"))
+	defer func() { _ = st.Close() }()
+	dir := filepath.Join(tmp, "bk")
+	ctx := t.Context()
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			p, err := Snapshot(ctx, st.DB(), dir, day0, 7)
+			if err == nil {
+				err = Verify(ctx, p)
+			}
+			results <- err
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	dst := filepath.Join(tmp, "restored.db")
+	if err := Restore(ctx, filepath.Join(dir, Name(day0)), dst); err != nil {
+		t.Fatal(err)
+	}
+	if u, a, e := counts(t, dst); u != 1 || a != 1 || e != 1 {
+		t.Fatalf("restore: %d %d %d", u, a, e)
 	}
 }
 

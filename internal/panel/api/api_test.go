@@ -51,6 +51,46 @@ func contract(t *testing.T) []contractOp {
 	return ops
 }
 
+// TestMetricLabelContracts checks the aggregate labels from spec 013.
+func TestMetricLabelContracts(t *testing.T) {
+	type description struct {
+		Description string `yaml:"description"`
+	}
+	type schema struct {
+		Properties map[string]description `yaml:"properties"`
+	}
+	for _, cmd := range []string{"wwz", "wwz-panel"} {
+		data, err := os.ReadFile("../../../cmd/" + cmd + "/openapi.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Components struct {
+				Schemas map[string]schema `yaml:"schemas"`
+			} `yaml:"components"`
+			Paths map[string]struct {
+				Get description `yaml:"get"`
+			} `yaml:"paths"`
+		}
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		schemas := doc.Components.Schemas
+		phase := schemas["StatsTotals"].Properties["errors_by_phase"].Description
+		kind := schemas["ModelStats"].Properties["tokens"].Description
+		if cmd == "wwz-panel" {
+			phase = doc.Paths["/api/v1/errors"].Get.Description
+			kind = schemas["Overview"].Properties["tokens_per_s"].Description
+		}
+		if !strings.Contains(phase, "`mid`") || strings.Contains(phase, "`mid_stream`") {
+			t.Errorf("%s phase: %s", cmd, phase)
+		}
+		if !strings.Contains(kind, "`cached`") || strings.Contains(kind, "`tool_args`") {
+			t.Errorf("%s kind: %s", cmd, kind)
+		}
+	}
+}
+
 // TestRoutesMatchContract: every route of /api/v1, /auth, /health* and
 // /metrics registered by the API is in the openapi.yaml with the same role,
 // and vice versa.

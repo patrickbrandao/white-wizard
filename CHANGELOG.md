@@ -53,14 +53,18 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Smoke HTTPS valida e verifica os onze nomes publicados no Compose antes de anunciar sucesso (task 465).
 - Sessões curtas do painel renovam após metade do TTL, com intervalo máximo de 30 s (task 467).
 - O Compose recria os serviços cujo YAML renderizado mudou, inclusive em reversões sem troca de imagem (task 466).
-- As séries de uso do painel alinham os 60 intervalos de Prometheus e eventos e distinguem lacunas de zeros (task 464).
-- O painel reserva até cinco segundos para auditar o resultado de uma ação após desconexão do cliente (task 463).
+- As séries de uso do painel alinham os 60 intervalos de Prometheus e eventos e distinguem lacunas de zeros (tasks 464 e 518).
+- O painel reserva até cinco segundos para auditar o resultado de uma ação após desconexão do cliente (tasks 463 e 516).
 - Resets combinados preservam o estado local em falhas do store e informam o escopo remoto já concluído (task 462).
 - O wwz exige reinício para trocar o prefixo efetivo do Valkey e preserva a configuração se a recarga falhar (task 461).
-- Resets do admin e do painel recusam corpo ou seletor nulo antes de aplicar os padrões (task 460).
-- Backups simultâneos do painel usam temporários exclusivos 0600 e publicam a cópia diária por rename atômico (task 459).
+- Resets do admin e do painel recusam corpo ou seletor nulo antes de aplicar os padrões (tasks 460 e 515).
+- Backups simultâneos do painel usam temporários exclusivos 0600 e publicam a cópia diária por rename atômico (tasks 459 e 514).
 - A finalização libera apenas as vagas e os saldos da admissão correspondente, respeitando isenções e viradas de janela (task 458).
 - TPM e TPD só devolvem a saída reservada pelo driver, inclusive em caso de erro (task 457).
+- A documentação e o autoteste de `streams` explicitam o pico de memória entre as amostras do Docker (513).
+- Os contratos OpenAPI do servidor e do painel descrevem a fase `mid` e os tokens `cached` nos agregados (520).
+- Retenção de eventos limitada a 1–106751 dias no painel. A promoção por idade compara dias completos sem estouro de duração (519).
+- A importação em lote valida também os cenários escritos na linha de `---` antes de alterar o registro (517).
 - **Specs e documentos alinhados ao código e às ADRs posteriores**: interface de driver real e receita de driver novo, `fasthttp` e limites próprios, sem `x/time/rate`, `oha` no CI nem Helm nesta versão; id do OpenRouter sem autor aceito; SQLite `modernc.org/sqlite`; tracing OpenTelemetry não implementado; `.env` versionado só com padrões; repositório público (ADR 0075) no lugar da publicação só local; ambiente de referência no `cluster-3-instancias-valkey`; `docs/verificacao.md` igual à spec 018; `WWZ_ADMIN_TOKEN=x docker compose up -d`; READMEs de exemplos e tutoriais (504 após o `timeout_delay` de 30 s); 403 e 415 do control plane sem token no `cmd/wwz/openapi.yaml` (auditoria de 2026-11-15, relatório 512; specs 001, 005, 013, 014, 015, 017, 018, 019 e PLAN)
 - **`trusted_proxies`: spec 003 com o padrão real e loopback IPv6 confiável** (auditoria de 2026-11-15, relatório 496; ADR 0077 item 27, spec 003, `deploy/prod/README.md`). Vazio confia nas faixas privadas e reservadas de `internal/clientip`, agora também em `::1/128`; `TRUSTED_PROXIES` vence o YAML e substitui a lista; o `deploy/prod/README.md` explica como restringir nas portas atrás do haproxy TCP.
 - **Políticas do cluster não apagam patch concorrente** (auditoria de 2026-11-15, relatório 509). A aplicação de `cfg:policies` lê, clona e aplica a configuração sob o mesmo lock de `POST /admin/config`, e um patch confirmado com 200 nunca é sobrescrito por uma cópia anterior.

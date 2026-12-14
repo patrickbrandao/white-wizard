@@ -108,7 +108,7 @@ Precedência: flag > variável de ambiente > `panel.yaml` > padrão (como a spec
 | `WWZ_PANEL_BACKUP_DIR` | `backup.dir` | vazio | Diretório dos snapshots; vazio desliga o backup agendado |
 | `WWZ_PANEL_BACKUP_AT` | `backup.at` | `03:00` | Horário UTC (HH:MM) do snapshot diário |
 | `WWZ_PANEL_BACKUP_KEEP` | `backup.keep` | `7` | Snapshots retidos |
-| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção da tabela `events` |
+| `WWZ_PANEL_RETENTION_DAYS` | `retention_days` | `7` | Retenção de `events` em dias inteiros de 1 a 106751. Fora da faixa, o painel recusa a configuração antes da purga |
 | `WWZ_PANEL_VALKEY_ADDR` (senão `WWZ_VALKEY_ADDR`) | `valkey.addr` | vazio | Lista `host:porta` separada por vírgula; vazio = modo sem Valkey |
 | `WWZ_PANEL_VALKEY_PASSWORD` (senão `WWZ_VALKEY_PASSWORD`) | — | vazio | Senha do Valkey |
 | `WWZ_PANEL_VALKEY_PREFIX` | `valkey.prefix` | `wwz` | Mesmo valor de `store.prefix` do wwz |
@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 ```
 
-Inserção de eventos com `INSERT OR IGNORE` (idempotente pelo `stream_id`). Purga de `events` com `at < agora − retention_days` no boot e a cada 24 h; sessões expiradas ou revogadas há mais de 7 dias são apagadas na mesma purga. `audit` nunca é purgada.
+Inserção de eventos com `INSERT OR IGNORE` (idempotente pelo `stream_id`). O repositório recusa retenção acima de 106751 dias antes de qualquer exclusão, pois o prazo precisa caber em `time.Duration`. Purga de `events` com `at < agora − retention_days` no boot e a cada 24 h; sessões expiradas ou revogadas há mais de 7 dias são apagadas na mesma purga. `audit` nunca é purgada.
 
 ### Fontes de dados
 
@@ -260,7 +260,7 @@ Falha de uma fonte não derruba o painel: a API responde 502 com o envelope de e
 | Erros/s por tipo | `sum by (kind) (rate(wwz_errors_injected_total[$w]))` e `sum by (status) (rate(wwz_requests_total{status=~"4..\|5.."}[$w]))` |
 | Rate limit/s | `sum by (limit) (rate(wwz_rate_limited_total[$w]))` |
 
-**Séries de uso.** As quatro séries de `/api/v1/usage/series` compartilham 60 intervalos de duração `window/60`, rotulados pelo início. O Prometheus avalia `increase` no fim de cada intervalo. Ausência de amostra vale `null` e zero medido permanece zero. Se qualquer consulta falhar, todas as séries vêm dos eventos.
+**Séries de uso.** `GET /api/v1/usage/series` divide a janela em 60 intervalos iguais. As quatro séries usam o início de cada intervalo como instante. Para driver e modelo, o painel avalia `increase` no fim de cada intervalo. Amostra ausente no Prometheus vale `null`, zero medido vale 0. Se qualquer consulta falhar, todas as séries usam os eventos. O custo sempre vem dos eventos.
 
 **Uso da inferência falsa:** por driver e modelo vem do Prometheus quando disponível (exato, sem amostragem); por chave, conta e IP, tool calls por nome, tokens de raciocínio, gasto e cache hit vêm da agregação de `events` do tipo `request` com peso `1/sample`, agrupando pelos campos de topo do evento `key`, `account` e `ip` (ids crus; `account` quando a chave tem conta) e somando os campos de `fields` (`prompt_tokens`, `output_tokens` e, quando o wwz os publicar, `reasoning_tokens`, `cached_tokens`, `cost_usd`, `tool_calls`), conforme o [asyncapi](../eventbus/valkey/asyncapi.yaml) 0.4.0 ([ADR 0032](decisions/0032-campos-de-uso-no-ev-stream.md)). A conta padrão `acct-<label>` (chave sem `account` no YAML) aparece no agrupamento "por conta" como qualquer outra. A taxa de cache hit (`cache_hit_rate`, como no [contrato](../cmd/wwz-panel/openapi.yaml)) é a razão de tokens `cached_tokens / prompt_tokens` do grupo, sobre as mesmas somas da linha (ponderadas por `1/sample` nos `events`, ou do Prometheus por driver e modelo), com teto 1; sem `cached_tokens` ou com `prompt_tokens` 0 sai `null` ("—") ([ADR 0077](decisions/0077-lote-da-auditoria-de-2026-11-12.md), item 18). O gasto soma `cost_usd`, que o wwz publica também quando é 0 (modelo gratuito ou sem preço), então o grupo mostra US$ 0, não "—". `tool_calls` ausente num evento que traz `cost_usd` conta 0 tool calls. Coluna sem dado em nenhum evento do grupo (eventos de wwz anterior ao asyncapi 0.4.0) aparece como "—", nunca como zero.
 

@@ -291,6 +291,8 @@ curl -s $A/admin/scenarios -H "$T"                                    # lista
 curl -s -X DELETE "$A/admin/scenarios?name=search-then-answer" -H "$T"  # remove
 ```
 
+Para carregar vários cenários juntos, separe os documentos com `---`. O próximo cenário pode começar na mesma linha do marcador. Um documento inválido rejeita o lote inteiro.
+
 **Escolher** (ordem de `scenarios.select`): header `x-wwz-scenario`, `metadata.scenario` (OpenAI) ou `metadata.user_id` com prefixo `scenario:` (Anthropic), marcador `[[wwz:nome]]` na última mensagem do usuário, sufixo `-scenario-<nome>` no `model`, e por fim o `match` dos cenários listados em `models[].scenarios`.
 
 ```sh
@@ -404,7 +406,7 @@ Control plane em `admin.listen` (padrão `:9000`; `18001` no compose). Com `WWZ_
 | `POST /admin/entities/{tipo}/{id}/{block,unblock,ban,unban,credits,tier,reset}` | Ações de operador |
 | `POST /admin/leak` | Simula chave vazada: bane a chave e bloqueia a conta |
 | `GET /admin/resilience` | Relatório de resiliência do cliente por `X-Test-Id` |
-| `POST /admin/conversations/reset` | Zera as tentativas (`attempts`) dos cenários |
+| `POST /admin/conversations/reset` | Zera as tentativas de uma conversa com `conversation_id` não vazio. Sem corpo ou com `{}`, zera todas. `null` é inválido |
 
 Em `POST /admin/reset`, o servidor valida toda a lista e executa `limits` e `conversations` na ordem relativa pedida antes dos escopos locais. Com o circuito já aberto, a primeira operação remota falha sem efeito. Se a segunda falhar, a mensagem identifica o escopo já concluído. Os escopos locais ficam intactos em ambos os casos. Em sucesso, `reset` mantém a ordem do pedido.
 

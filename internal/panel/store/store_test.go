@@ -585,6 +585,32 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+func TestPurgeRetentionBounds(t *testing.T) {
+	for _, days := range []int{1, 7, 106751} {
+		s, c, _ := open(t)
+		cutoff := c.now().AddDate(0, 0, -days)
+		events := []Event{
+			{StreamID: "1-0", At: cutoff.Add(-time.Millisecond), Type: EventRequest},
+			{StreamID: "2-0", At: cutoff, Type: EventRequest},
+			{StreamID: "3-0", At: cutoff.Add(time.Millisecond), Type: EventRequest},
+			{StreamID: "4-0", At: c.now(), Type: EventRequest},
+		}
+		if _, err := s.Events.InsertBatch(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.Events.Purge(ctx, 106752); n != 0 || !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("overflow: removed %d events, err=%v", n, err)
+		}
+		if n, err := s.Events.Purge(ctx, days); n != 1 || err != nil {
+			t.Fatalf("%d days: removed %d events, err=%v", days, n, err)
+		}
+		rows, err := s.Events.Query(ctx, EventFilter{})
+		if err != nil || len(rows) != 3 || rows[0].StreamID != "4-0" || rows[2].StreamID != "2-0" {
+			t.Fatalf("%d days: %v %v", days, rows, err)
+		}
+	}
+}
+
 func TestPurge(t *testing.T) {
 	s, c, _ := open(t)
 	u, _ := s.Users.Create(ctx, User{Name: "ana", Role: RoleViewer, Source: SourceYAML})

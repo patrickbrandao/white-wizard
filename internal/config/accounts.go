@@ -173,7 +173,7 @@ type PromotionUsage struct {
 func (p Promote) Satisfied(u PromotionUsage) bool {
 	return u.PurchasedUSD >= p.PurchasedUSD &&
 		u.SpentUSD >= p.SpendUSD &&
-		u.Age >= time.Duration(p.AgeDays)*24*time.Hour &&
+		u.Age >= 0 && int(u.Age/(24*time.Hour)) >= p.AgeDays &&
 		u.Requests >= p.Requests
 }
 

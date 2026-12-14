@@ -124,7 +124,7 @@ check "smoke HTTPS exige e acessa os onze hosts, modos diretos independentes" sm
 # ---- haproxy (wwz-ports): o genérico do repositório e, se houver, o do autor
 HA="$HERE/haproxy/haproxy.cfg"
 # Só os blocos `listen`: porta do bind -> servidor padrão.
-want="8000:198.18.128.11:8000 8001:198.18.128.12:8000 8002:198.18.128.13:8000 8003:198.18.128.14:8000 8004:198.18.128.15:8000 8005:198.18.128.16:8000 8006:198.18.128.17:8000 8007:198.18.128.18:9000 8008:198.18.128.15:8000"
+want="8000:198.18.130.11:8000 8001:198.18.130.12:8000 8002:198.18.130.13:8000 8003:198.18.130.14:8000 8004:198.18.130.15:8000 8005:198.18.130.16:8000 8006:198.18.130.17:8000 8007:198.18.130.18:9000 8008:198.18.130.15:8000"
 listens() { awk '/^listen /{l=1} /^backend /{l=0} l&&/bind 0.0.0.0:/{split($2,a,":");p=a[2]} l&&/server s /{print p":"$3}' "$1" | tr '\n' ' '; }
 block() { awk -v n="$1" '$1=="listen"||$1=="backend"{on=($2==n)} on' "${2:-$HA}"; }
 check "haproxy: 8000-8008 -> IPs/portas dos papéis" test "$(listens "$HA")" = "$want "
@@ -161,6 +161,7 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1 && com
 		check "projeto compose chama wwz" test "$(jq -r .name "$C")" = wwz
 		check "nenhum serviço usa ports: (Docker sem iptables/userland-proxy)" test -z "$(jq -r '.services|to_entries[]|select((.value.ports//[])|length>0)|.key' "$C")"
 		check "wwz-ports em network_mode host" test "$(jq -r '.services["wwz-ports"].network_mode' "$C")" = host
+		check "sub-rede exclusiva do wwz (ADR 0080)" test "$(jq -r '.networks.internal.ipam.config[0].subnet' "$C")" = 198.18.130.0/25
 		check "IPs fixos do compose cobrem os destinos do haproxy" test "$(tr ' ' '\n' <<<"$want" | cut -d: -f2 | sort -u | tr '\n' ' ')" = \
 			"$(jq -r '.services|to_entries[]|select(.value.networks|has("internal"))|.value.networks.internal.ipv4_address//empty' "$C" | sort | tr '\n' ' ')"
 		check "valkey e prometheus sem ports" test "$(jq -r '[.services["wwz-valkey"],.services["wwz-prometheus"]|(.ports//[])|length]|add' "$C")" = 0

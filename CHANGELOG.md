@@ -50,6 +50,7 @@ Recursos do opencode.ai no driver `opencode` (ADRs 0072 e 0073, tasks 415–438)
 - Docs: seção OpenCode de `docs/drivers.md`, campos e erros do OpenCode em `docs/configuracao.md` e o cliente OpenCode apontado para o wwz em `docs/uso.md` (task 428).
 
 ### Corrigido
+- A rede interna de produção passa para `198.18.130.0/25` para evitar sobreposição. Atualize os destinos do HAProxy próprio conforme a ADR 0080.
 - Smoke HTTPS valida e verifica os onze nomes publicados no Compose antes de anunciar sucesso (task 465).
 - Sessões curtas do painel renovam após metade do TTL, com intervalo máximo de 30 s (task 467).
 - O Compose recria os serviços cujo YAML renderizado mudou, inclusive em reversões sem troca de imagem (task 466).
